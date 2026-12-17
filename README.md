@@ -46,6 +46,8 @@ Every piece is verified on-chain — ensuring provenance and empowering artists 
 - [Security](#security)
 - [Contributing](#contributing)
 
+> **New to the project?** The **[Documentation Index](docs/INDEX.md)** lists every guide, runbook, and policy grouped by role (getting started, architecture, development, operations, security, and incident response) — two links from there reaches any document in the repository.
+
 ---
 
 ## Overview
