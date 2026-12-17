@@ -583,3 +583,435 @@ Key metrics to monitor during deployment:
 - [ ] Rollback image version documented and tested
 - [ ] Service mesh (if any) routes restored to previous version
 - [ ] Prometheus alerts re-enabled for previous version metrics
+
+---
+
+## Script Usage Reference
+
+This section documents every script in `scripts/deploy/` and `scripts/preflight/`. Each entry
+covers purpose, required prerequisites, side effects, network assumptions, required environment
+variables, and the safe rehearsal command to use before touching a real network.
+
+Scripts marked **internal helper** have no standalone usage — they are called by other scripts.
+
+---
+
+### `scripts/deploy/fund_account.sh`
+
+**Purpose:** Generates a new Stellar Ed25519 keypair and funds it on Testnet via Friendbot. Saves
+credentials to `scripts/deploy/.env.deploy` for use by all subsequent deploy scripts.
+
+**Run order:** Step 1 of 3 — must be run before `deploy_contract.sh`.
+
+**Usage:**
+
+```bash
+./scripts/deploy/fund_account.sh [--dry-run] [--help]
+```
+
+| Flag | Effect |
+|---|---|
+| _(none)_ | Generates keypair, calls Friendbot, writes `scripts/deploy/.env.deploy` |
+| `--dry-run` | Prints what would happen; makes no network calls and writes no files |
+| `--help` | Prints usage text and exits |
+
+**Safe rehearsal command:**
+
+```bash
+./scripts/deploy/fund_account.sh --dry-run
+```
+
+**Prerequisites:** `stellar` CLI, `curl`, `jq`
+
+**Environment variables required:** None — all outputs are written to `.env.deploy`.
+
+**Side effects:**
+- Writes `scripts/deploy/.env.deploy` (contains a plaintext secret key — never commit this file)
+- Calls `https://friendbot.stellar.org` to fund the account on Testnet
+
+**Idempotency:** Skips key generation if `.env.deploy` exists and the saved public key is already
+funded on Horizon. Delete `.env.deploy` to force regeneration.
+
+**Network assumption:** Testnet only. For mainnet, use a hardware wallet or secrets manager — do
+not use this script.
+
+---
+
+### `scripts/deploy/deploy_contract.sh`
+
+**Purpose:** Builds, optimises (via `stellar contract optimize`), and deploys the Soroban
+marketplace contract (`soroban-marketplace`) to Stellar Testnet. Writes the resulting contract ID
+to `scripts/deploy/deployed_ids.env` and updates `frontend/elcarehub-app/.env.local`.
+
+**Run order:** Step 2 of 3 — requires `fund_account.sh` to have been run first.
+
+**Usage:**
+
+```bash
+./scripts/deploy/deploy_contract.sh [--dry-run] [--skip-verification] [--help]
+```
+
+| Flag | Effect |
+|---|---|
+| _(none)_ | Builds WASM, uploads to network, deploys contract instance, writes IDs |
+| `--dry-run` | Validates prerequisites and prints what would happen; no on-chain changes |
+| `--skip-verification` | Skips release artifact verification gate. **Unsafe — local/dev only.** Refused when `DEPLOY_ENV=production`. |
+| `--help` | Prints usage text and exits |
+
+**Safe rehearsal command:**
+
+```bash
+./scripts/deploy/deploy_contract.sh --dry-run
+```
+
+**Prerequisites:** `stellar` CLI, `cargo`, `jq`; `scripts/deploy/.env.deploy` written by `fund_account.sh`
+
+**Environment variables (read from `.env.deploy`):**
+
+| Variable | Description |
+|---|---|
+| `STELLAR_SECRET` | Deployer account secret key |
+| `STELLAR_PUBLIC` | Deployer account public key |
+| `RPC_URL` | Stellar RPC endpoint |
+| `NETWORK` | Network name (`testnet`) |
+
+**Optional environment variables:**
+
+| Variable | Effect when set |
+|---|---|
+| `RELEASE_ARTIFACTS_DIR` | Path to a downloaded, signed GitHub Release. Runs `scripts/release/verify-artifact.sh` before deploying. Required when `DEPLOY_ENV=production`. |
+| `DEPLOY_ENV=production` | Requires `RELEASE_ARTIFACTS_DIR` and a clean verification pass. Rejects `--skip-verification`. |
+| `PRODUCTION=true` | Equivalent to `DEPLOY_ENV=production`. |
+
+**Side effects:**
+- Submits two transactions to Testnet: `stellar contract install` (WASM upload) and `stellar contract deploy` (instance creation)
+- Writes / updates `scripts/deploy/deployed_ids.env`
+- Writes / updates `scripts/deploy/deployed_versions.json`
+- Creates or updates `frontend/elcarehub-app/.env.local` with `NEXT_PUBLIC_CONTRACT_ID`
+
+**Network assumption:** Testnet by default. Production deployments require `DEPLOY_ENV=production` and `RELEASE_ARTIFACTS_DIR`.
+
+---
+
+### `scripts/deploy/deploy_launchpad.sh`
+
+**Purpose:** Builds, optimises, and deploys the Soroban Launchpad factory contract plus all four
+NFT implementation contracts (`collection-nft-erc721`, `collection-nft-erc1155`,
+`lazy-mint-erc721`, `lazy-mint-erc1155`). Initialises the Launchpad with the four WASM hashes
+and updates the frontend env.
+
+**Run order:** Step 3 of 3 — requires both `fund_account.sh` and `deploy_contract.sh` to have
+been run first.
+
+**Usage:**
+
+```bash
+./scripts/deploy/deploy_launchpad.sh [--dry-run] [--help]
+```
+
+| Flag | Effect |
+|---|---|
+| _(none)_ | Builds and deploys all five contracts, initialises Launchpad, writes IDs |
+| `--dry-run` | Validates prerequisites and prints what would happen; no on-chain changes |
+| `--help` | Prints usage text and exits |
+
+**Safe rehearsal command:**
+
+```bash
+./scripts/deploy/deploy_launchpad.sh --dry-run
+```
+
+**Prerequisites:** `stellar` CLI, `cargo`, `jq`; `scripts/deploy/.env.deploy` written by `fund_account.sh`
+
+**Environment variables (read from `.env.deploy`):** Same four as `deploy_contract.sh`.
+
+**Side effects:**
+- Submits 10+ transactions: five `install` (WASM uploads) + one `deploy` (Launchpad instance) + two `invoke` calls (`initialize` and `set_wasm_hashes`)
+- Appends or updates keys in `scripts/deploy/deployed_ids.env`
+- Updates `frontend/elcarehub-app/.env.local` with `NEXT_PUBLIC_LAUNCHPAD_CONTRACT_ID`
+
+**Network assumption:** Testnet only.
+
+---
+
+### `scripts/deploy/health-gate.sh`
+
+**Purpose:** Post-deploy health gate and smoke test. Runs six sequential checks (liveness,
+readiness, database+Redis health, OpenAPI schema, frontend, and a read-only `GET /listings`
+smoke query). Exits non-zero if any required gate fails; the caller must not shift traffic on
+failure.
+
+**Usage:**
+
+```bash
+INDEXER_URL=https://staging-indexer.example.com \
+  ./scripts/deploy/health-gate.sh
+```
+
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `INDEXER_URL` | **Yes** | — | Indexer base URL |
+| `FRONTEND_URL` | No | — | Frontend URL; Gate 5 is skipped if unset |
+| `HEALTH_DETAILS_TOKEN` | No | — | Bearer token for `/health/details`; Gate 3 skips detailed checks if unset |
+| `GATE_TIMEOUT_SECONDS` | No | `120` | Maximum seconds to wait for each readiness gate |
+| `SMOKE_CONTRACT_ID` | No | — | Contract ID appended to the listings smoke query |
+
+**Safe rehearsal command:** Point `INDEXER_URL` at a running staging instance:
+
+```bash
+INDEXER_URL=http://localhost:4000 ./scripts/deploy/health-gate.sh
+```
+
+**Prerequisites:** `curl`, `python3` (for JSON parsing in Gate 3)
+
+**Side effects:** None — read-only HTTP calls only.
+
+**Exit codes:**
+- `0` — all required gates passed; deployment may proceed
+- `1` — one or more gates failed; do not shift traffic; see rollback procedure in the script header
+
+**CI integration:** Called by `.github/workflows/post-deploy-smoke.yml`. Output is captured as a
+release artifact.
+
+---
+
+### `scripts/deploy/rehearsal.sh`
+
+**Purpose:** Simulates a full rolling deployment sequence (pre-checks, drain, migration, rollout,
+post-verification) without changing any container images. Used to validate deployment procedures
+before production and to train new operators. Reads live metrics from a running indexer to
+surface real warnings; all destructive steps are printed as `[OK] Would ...` messages.
+
+**Usage:**
+
+```bash
+INDEXER_URL=http://localhost:4000 ./scripts/deploy/rehearsal.sh [full|quick]
+```
+
+| Argument | Effect |
+|---|---|
+| `full` (default) | Runs all six phases, prints next-steps summary |
+| `quick` | Runs basic checks only, skips phase commentary |
+
+**Safe rehearsal command:** This script _is_ the rehearsal — it makes no changes.
+
+```bash
+INDEXER_URL=http://localhost:4000 ./scripts/deploy/rehearsal.sh full
+```
+
+**Prerequisites:** A running indexer reachable at `INDEXER_URL`; `curl`, `jq`
+
+**Environment variables:**
+
+| Variable | Required | Default |
+|---|---|---|
+| `INDEXER_URL` | No | `http://localhost:4000` |
+
+**Side effects:** None — read-only metric queries and printed simulation output only.
+
+---
+
+### `scripts/deploy/deploy_test_collections.sh`
+
+**Internal helper** — not intended for standalone use in a deployment workflow.
+
+Deploys four test NFT collections (Normal 721, Normal 1155, Lazy 721, Lazy 1155) through a
+pre-deployed Launchpad and mints sample tokens into each. Contains hardcoded testnet contract
+addresses and a hardcoded creator public key hex. Used for local development and integration
+test seeding only.
+
+**Prerequisites:** `scripts/deploy/.env.deploy`, `stellar` CLI, a deployed Launchpad at the
+hardcoded address.
+
+**Side effects:** Submits 8+ on-chain transactions. Hardcoded addresses mean this script cannot
+be used against a freshly-deployed Launchpad without editing the file.
+
+---
+
+### `scripts/deploy/test_list_nft.sh`
+
+**Internal helper** — not intended for standalone use in a deployment workflow.
+
+Approves a marketplace contract to transfer a specific NFT token, then calls `create_listing` on
+the marketplace contract. Contains hardcoded contract addresses and token IDs. Used for
+one-off manual smoke testing of listing creation after a fresh testnet deployment.
+
+**Prerequisites:** `scripts/deploy/.env.deploy`, `stellar` CLI, deployed marketplace and NFT
+collection at hardcoded addresses.
+
+**Side effects:** Submits two on-chain transactions (`approve` + `create_listing`).
+
+---
+
+### `scripts/preflight/contract-upgrade-rehearsal.sh`
+
+**Purpose:** End-to-end contract upgrade test on a disposable network. Verifies the full upgrade
+path: WASM size preflight → upload → install into contract → contract version query →
+migration simulation. Designed to be run before any production contract upgrade to confirm the
+WASM artifact and admin key are ready.
+
+**Usage:**
+
+```bash
+bash scripts/preflight/contract-upgrade-rehearsal.sh \
+  --contract soroban-marketplace \
+  --network testnet \
+  --wasm target/wasm32v1-none/release/soroban_marketplace.wasm \
+  [--admin-key admin]
+```
+
+| Flag | Required | Description |
+|---|---|---|
+| `--contract` | Yes | Contract name (used for display only) |
+| `--network` | Yes | Stellar network name (`testnet` or `mainnet`) |
+| `--wasm` | Yes | Path to the compiled `.wasm` file |
+| `--admin-key` | No | Stellar CLI key name for the admin account (default: `admin`) |
+| `--help` | No | Prints usage and exits |
+
+**Safe rehearsal command:** Use a testnet network and the built WASM; the migration step is
+explicitly dry-run (prints the command to run, does not execute it):
+
+```bash
+bash scripts/preflight/contract-upgrade-rehearsal.sh \
+  --contract soroban-marketplace \
+  --network testnet \
+  --wasm target/wasm32v1-none/release/soroban_marketplace.wasm
+```
+
+**Prerequisites:** `stellar` CLI, a compiled `.wasm` file, an admin key in the Stellar CLI key
+store for the target network
+
+**Side effects:**
+- Submits a `stellar contract upload` transaction (WASM upload to network)
+- Submits a `stellar contract install` transaction (installs WASM into contract)
+- **Does not** execute `migrate()` — that step is printed as a manual follow-up command
+
+**Network assumption:** Any Stellar network; pass `--network testnet` or `--network mainnet`.
+
+---
+
+### `scripts/preflight/role-rotation-preflight.sh`
+
+**Purpose:** Dry-run preflight for role-holder rotation. Reads on-chain role inventory and
+validates all inputs (address format, role name, self-transfer guard) **without submitting any
+transaction**. Prints the exact `propose_role_transfer` and `accept_role_transfer` commands to
+run when ready.
+
+**Usage:**
+
+```bash
+bash scripts/preflight/role-rotation-preflight.sh \
+  --contract <CONTRACT_ID> \
+  --network  <testnet|mainnet> \
+  --role     <ProtocolConfig|EmergencyPause|CollectionAdmin|Upgrade> \
+  --candidate <NEW_HOLDER_G_ADDRESS> \
+  --source   <CURRENT_HOLDER_KEY_NAME>
+```
+
+| Flag | Required | Description |
+|---|---|---|
+| `--contract` | Yes | Marketplace contract ID (`C...` address) |
+| `--network` | Yes | Stellar network name |
+| `--role` | Yes | One of: `ProtocolConfig`, `EmergencyPause`, `CollectionAdmin`, `Upgrade` |
+| `--candidate` | Yes | New role holder's public key (`G...`) |
+| `--source` | Yes | Stellar CLI key **name** (not the secret key) for the current holder |
+
+**Safe rehearsal command:** This script _is_ the rehearsal — it makes no on-chain writes.
+Run it, review the printed output, then execute the printed commands separately:
+
+```bash
+bash scripts/preflight/role-rotation-preflight.sh \
+  --contract CB74XQOHEVOL2NQ376JLVW5IGVM6I5VFDSHG66YKSHDQKRNTYGGXW25E \
+  --network testnet \
+  --role ProtocolConfig \
+  --candidate GBXXX...YYYY \
+  --source my-admin-key
+```
+
+**Prerequisites:** `stellar` CLI; `python3` (for JSON parsing of on-chain role inventory)
+
+**Side effects:** None — reads on-chain state via `get_role_inventory`, prints commands only.
+
+**Security note:** The script never prints private keys. All `--source` values are CLI key
+_names_, not raw secret keys.
+
+---
+
+### `scripts/preflight/token-onboarding.sh`
+
+**Purpose:** Pre-flight checks before whitelisting a new payment token. Validates address format,
+decimal configuration, frontend token metadata (`tokens.ts`), indexer token-metadata module, and
+optionally queries the on-chain whitelist to confirm the token is not already registered.
+
+**Usage:**
+
+```bash
+bash scripts/preflight/token-onboarding.sh \
+  --address <CONTRACT_ADDRESS> \
+  --symbol  <SYMBOL> \
+  [--decimals 7] \
+  [--network testnet] \
+  [--marketplace <CONTRACT_ID>]
+```
+
+| Flag | Required | Default | Description |
+|---|---|---|---|
+| `--address` | Yes | — | Stellar contract address of the token (`C...`) |
+| `--symbol` | Yes | — | Token symbol (e.g. `USDC`) |
+| `--decimals` | No | `7` | Decimal precision; non-7 values require engineering sign-off |
+| `--network` | No | — | Stellar network; enables on-chain whitelist query when combined with `--marketplace` |
+| `--marketplace` | No | — | Marketplace contract ID; required for on-chain whitelist check |
+| `--help` | No | — | Prints usage and exits |
+
+**Safe rehearsal command:** Omit `--network` and `--marketplace` to run purely as a local
+filesystem check with no on-chain queries:
+
+```bash
+bash scripts/preflight/token-onboarding.sh \
+  --address CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC \
+  --symbol XLM
+```
+
+**Prerequisites:** `jq`; `stellar` CLI only if `--network` and `--marketplace` are both provided
+
+**Side effects:** None — read-only filesystem and optional read-only on-chain query.
+
+**Exit codes:**
+- `0` — all checks pass; proceed with operator review checklist in `docs/runbooks/token-onboarding.md §4`
+- `1` — one or more blocking errors; fix before submitting whitelist transaction
+
+---
+
+## Full Deployment Run Order
+
+For a complete fresh testnet deployment from a clean working tree:
+
+```bash
+cd scripts/deploy
+
+# 1. Fund deployer account (skipped if already funded)
+./fund_account.sh
+
+# 2. Deploy marketplace contract
+./deploy_contract.sh
+
+# 3. Deploy Launchpad + NFT contracts
+./deploy_launchpad.sh
+
+# 4. Wire up indexer
+source deployed_ids.env
+echo "MARKETPLACE_CONTRACT_ID=$MARKETPLACE_CONTRACT_ID" >> ../../indexer/.env
+echo "LAUNCHPAD_CONTRACT_ID=$LAUNCHPAD_CONTRACT_ID"     >> ../../indexer/.env
+
+# 5. Run post-deploy health gate
+INDEXER_URL=http://localhost:4000 ./health-gate.sh
+```
+
+To rehearse the whole sequence without touching the network:
+
+```bash
+./fund_account.sh    --dry-run
+./deploy_contract.sh --dry-run
+./deploy_launchpad.sh --dry-run
+INDEXER_URL=http://localhost:4000 ./rehearsal.sh full
+```
