@@ -233,8 +233,24 @@ export const ErrorResponseSchema = registry.register(
   'ErrorResponse',
   z.object({
     error: z.object({
-      code:    z.string().openapi({ example: 'NOT_FOUND' }),
-      message: z.string().openapi({ example: 'Listing not found' }),
+      code: z.enum([
+        'BAD_REQUEST',
+        'NOT_FOUND',
+        'INTERNAL_SERVER_ERROR',
+        'UNAUTHORIZED',
+        'FORBIDDEN',
+        'RATE_LIMIT_EXCEEDED',
+        'QUERY_TOO_EXPENSIVE',
+        'CONFLICT',
+        'GONE',
+        'SERVICE_UNAVAILABLE',
+      ]).openapi({ example: 'NOT_FOUND', description: 'Machine-readable stable error code' }),
+      message: z.string().openapi({ example: 'Listing not found', description: 'Sanitized public error message (never exposes stack traces, SQL, or secrets)' }),
+      class: z.enum(['CLIENT_ERROR', 'SERVER_ERROR']).openapi({ example: 'CLIENT_ERROR', description: 'Operational error class' }),
+      requestId: z.string().optional().openapi({ example: 'req-example-0001', description: 'Request correlation ID matching X-Request-Id when available' }),
+      retryable: z.boolean().openapi({ example: false, description: 'Safe retry guidance for clients' }),
+      retryAfterSeconds: z.number().int().positive().optional().openapi({ example: 30, description: 'Suggested retry delay in seconds when retryable is true' }),
+      details: z.unknown().optional().openapi({ description: 'Optional sanitized 4xx validation or query-cost details; never populated on 5xx' }),
     }),
   }).openapi('ErrorResponse'),
 );
@@ -288,6 +304,41 @@ registry.registerPath({
         },
       },
     },
+    400: {
+      description: 'Validation failure or query cost exceeded',
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+          example: {
+            error: {
+              code: 'BAD_REQUEST',
+              message: 'limit: Too big: expected number to be <=100',
+              class: 'CLIENT_ERROR',
+              requestId: 'req-example-0001',
+              retryable: false,
+            },
+          },
+        },
+      },
+    },
+    500: {
+      description: 'Internal server error — sanitized public message, safe to retry after Retry-After',
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+          example: {
+            error: {
+              code: 'INTERNAL_SERVER_ERROR',
+              message: 'Failed to fetch listings',
+              class: 'SERVER_ERROR',
+              requestId: 'req-example-0001',
+              retryable: true,
+              retryAfterSeconds: 10,
+            },
+          },
+        },
+      },
+    },
   },
 });
 
@@ -300,7 +351,23 @@ registry.registerPath({
   request: { params: z.object({ id: z.string().openapi({ description: 'Listing ID' }) }) },
   responses: {
     200: { description: 'Listing details', content: { 'application/json': { schema: ListingSchema } } },
-    404: { description: 'Listing not found', content: { 'application/json': { schema: ErrorResponseSchema } } },
+    404: {
+      description: 'Listing not found',
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+          example: {
+            error: {
+              code: 'NOT_FOUND',
+              message: 'Listing not found',
+              class: 'CLIENT_ERROR',
+              requestId: 'req-example-0001',
+              retryable: false,
+            },
+          },
+        },
+      },
+    },
   },
 });
 
@@ -565,7 +632,24 @@ registry.registerPath({
       description: 'SSE stream (text/event-stream)',
       content: { 'text/event-stream': { schema: { type: 'string' } } },
     },
-    503: { description: 'Too many SSE connections', content: { 'application/json': { schema: ErrorResponseSchema } } },
+    503: {
+      description: 'Too many SSE connections or service temporarily unavailable',
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+          example: {
+            error: {
+              code: 'SERVICE_UNAVAILABLE',
+              message: 'Service temporarily unavailable',
+              class: 'SERVER_ERROR',
+              requestId: 'req-example-0001',
+              retryable: true,
+              retryAfterSeconds: 30,
+            },
+          },
+        },
+      },
+    },
   },
 });
 
@@ -787,8 +871,40 @@ registry.registerPath({
   security: [{ operatorToken: [] }],
   responses: {
     200: { description: 'Contract list', content: { 'application/json': { schema: z.array(z.record(z.string(), z.unknown())) } } },
-    401: { description: 'Missing or invalid operator token', content: { 'application/json': { schema: ErrorResponseSchema } } },
-    403: { description: 'Operator access not allowed from this IP', content: { 'application/json': { schema: ErrorResponseSchema } } },
+    401: {
+      description: 'Missing or invalid operator token',
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+          example: {
+            error: {
+              code: 'UNAUTHORIZED',
+              message: 'Invalid or missing operator token',
+              class: 'CLIENT_ERROR',
+              requestId: 'req-example-0001',
+              retryable: false,
+            },
+          },
+        },
+      },
+    },
+    403: {
+      description: 'Operator access not allowed from this IP',
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+          example: {
+            error: {
+              code: 'FORBIDDEN',
+              message: 'Operator access not allowed from this IP',
+              class: 'CLIENT_ERROR',
+              requestId: 'req-example-0001',
+              retryable: false,
+            },
+          },
+        },
+      },
+    },
   },
 });
 
@@ -859,6 +975,24 @@ registry.registerPath({
       content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } },
     },
     400: { description: 'Invalid query', content: { 'application/json': { schema: ErrorResponseSchema } } },
+    429: {
+      description: 'Rate limit exceeded — honour Retry-After before retrying',
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+          example: {
+            error: {
+              code: 'RATE_LIMIT_EXCEEDED',
+              message: 'Too many requests to this endpoint, please try again later.',
+              class: 'CLIENT_ERROR',
+              requestId: 'req-example-0001',
+              retryable: true,
+              retryAfterSeconds: 60,
+            },
+          },
+        },
+      },
+    },
   },
 });
 

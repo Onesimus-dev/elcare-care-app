@@ -331,3 +331,103 @@ note. The parts most likely to drift are the response headers
 **Reverting.** This change is documentation only. Revert it with
 `git revert <commit>`, or restore this file from the previous commit. No
 service restart or configuration change is needed.
+
+---
+
+## Consolidated SSE Connection Guide (Issue #1257)
+
+> Consolidates `indexer/src/realtime/hub.ts` (`RealtimeHub`), `indexer/src/realtime/index.ts`,
+> `indexer/src/realtime/stream-ids.ts`, `indexer/src/__tests__/realtime-stream-ids.test.ts`,
+> `indexer/src/__tests__/realtime-hub.test.ts`, `indexer/src/api/notification-routes.ts`
+> (`GET /notifications/stream`), `indexer/src/cors.ts`, and the frontend SSE consumers under
+> `frontend/elcarehub-app/src/`.
+
+### 1. Multi-instance `RealtimeHub` & `GET /notifications/stream`
+
+While `GET /events` uses the in-process ring registry in `routes.ts` (which `poller.ts`, `reorg.ts`, `stall.ts`, and `recovery-state-machine.ts` currently call via `routes.ts`'s `emitSSEEvent`), `GET /notifications/stream` delegates to the process-wide `RealtimeHub` (`indexer/src/realtime/hub.ts` & `indexer/src/realtime/index.ts`, which exposes its own `emitSSEEvent` → `hub.publish` entry point):
+
+1. **Publish path (`hub.publish`):**
+   - When Redis is ready, appends the JSON payload (`bigint` values serialized as strings) to the capped Redis Stream `sse:events` via `XADD sse:events MAXLEN ~ <SSE_STREAM_MAXLEN> *` (default `1000`), then broadcasts `{ id, data, eventType, listingId }` on pub/sub channel `sse:events:pub`.
+   - When Redis is unavailable or either call throws, switches to **degraded single-process mode** (`hub.degraded = true`), assigns a local integer ID (`1, 2, 3…`), stores the event in the in-memory ring buffer (`SSE_LOCAL_BUFFER_SIZE`, default `200`), and fans out directly to local clients. Never throws into the poller transaction path.
+2. **Subscribe path (`hub.start`):**
+   - Each instance duplicates one Redis subscriber connection on `sse:events:pub`. On connection `end` or attach error, schedules resubscription every `reconnectDelayMs` (default `1000 ms`) and increments `sseSubscriberReconnectsTotal`.
+3. **Handshake & capacity on `GET /notifications/stream`:**
+   - Middleware: `sseConcurrencyGuard` (shared `SSE_CONCURRENT_PER_KEY` = `5` per wallet/IP key).
+   - Capacity check: rejects with `503 {"error":"Notification stream at capacity — try again shortly"}` when `hub.connectionCount >= MAX_NOTIFICATION_STREAM_CONNECTIONS` (default `200`).
+   - Query filters: `?wallet=<G-address>`, `?domain=<csv>`, `?priority=<HIGH|MEDIUM|LOW>`, `?lastEventId=<id>` (header `Last-Event-ID` takes precedence). Hub pre-filters on `types` (derived from `NOTIFIABLE_EVENT_TYPES` + `domain`/`priority`); fine-grained wallet filtering is still required on the client.
+   - Handshake frame (emitted **after** `hub.attachClient` finishes replay):
+     ```
+     data: {"type":"NOTIFICATION_STREAM_CONNECTED","wallet":"G…"}
+     ```
+4. **Per-client backpressure & complexity (`hub.ts`):**
+   - Each attached client holds a bounded FIFO queue (`SSE_CLIENT_QUEUE_MAX`, default `100`). When `sink.write(frame)` returns `false`, the hub pauses flushing and attaches a single `once('drain', …)` listener.
+   - If the queue exceeds `SSE_CLIENT_QUEUE_MAX`, the **oldest** frames are dropped (`sseEventsDroppedTotal.inc()`) so slow clients converge on the live tail.
+   - Complexity: fan-out is $O(C)$ time per event across $C$ connected clients; memory is $O(C \cdot Q + B)$ where $Q = \text{SSE\_CLIENT\_QUEUE\_MAX}$ and $B = \text{SSE\_LOCAL\_BUFFER\_SIZE}$; replay is $O(R)$ for $R \le \text{SSE\_STREAM\_MAXLEN}$ entries.
+
+### 2. Stream ID formats, ordering & resume semantics (`stream-ids.ts`)
+
+Two ID families coexist across normal and Redis-degraded operation (verified in `indexer/src/__tests__/realtime-stream-ids.test.ts`):
+
+| Family | Format | Regex (`isValidEventId`) | Parsed tuple (`parseStreamId`) | Produced when |
+|---|---|---|---|---|
+| **Redis Stream ID** | `<ms>-<seq>` (e.g. `1710000000000-2`) | `^(\d+)-(\d+)$` | `{ ms: Number(ms), seq: Number(seq) }` | Normal Redis-backed `RealtimeHub` (`XADD`) |
+| **Local / Degraded ID** | `<seq>` (e.g. `1`, `42`, `0`) | `^\d+$` | `{ ms: 0, seq: Number(id) }` | `GET /events` in-process counter, or `RealtimeHub` when Redis is down |
+
+Total-order & resume rules (`compareEventIds`, `exclusiveRangeStart`):
+
+- **Total order:** Compare `ms` first, then `seq`. Plain integer local IDs parse as `ms = 0`, so they sort monotonically among themselves and **always below** any real Redis Stream ID (`compareEventIds('999999', '1-0') < 0`). Invalid IDs sort lowest so they never suppress delivery.
+- **Exclusive Redis replay (`exclusiveRangeStart`):**
+  - For a valid `<ms>-<seq>` stream ID, `RealtimeHub` calls `XRANGE sse:events (<lastEventId> + COUNT <SSE_STREAM_MAXLEN>` using Redis exclusive-range syntax `(` so the last acknowledged event is not re-sent.
+  - For a bare integer local ID (e.g. reconnecting to a Redis-backed hub after a degraded outage), `exclusiveRangeStart` returns `"-"` to scan from the beginning of the retained stream window; `compareEventIds` + client `eventHash` dedupe prevent duplicate application.
+  - Live events arriving *during* replay are queued on the client state and flushed after replay completes; any frame with `compareEventIds(msg.id, state.lastSentId) <= 0` is skipped for exactly-once, in-order delivery across the resume boundary.
+- **Degraded durability notice:** When `RealtimeHub` attaches a client while Redis is unavailable (`degraded || !redisUsable()`), it immediately writes the SSE comment `: resume-not-durable\n\n` before replay.
+
+### 3. Distinguishing heartbeat, replay, and domain events
+
+A client implementer can unambiguously classify every wire frame using this table:
+
+| Category | Wire format | `EventSource` delivery | How to distinguish & handle |
+|---|---|---|---|
+| **Heartbeat comment** | `: heartbeat\n\n` (every `30 s` on `/events`; `SSE_HEARTBEAT_MS` default `30 000 ms` on `RealtimeHub`) | **Suppressed** by browser `EventSource` (visible only to raw HTTP/fetch stream readers) | Not delivered to JS callbacks. Reset idle timers on raw streams or use a `75 s` (`2.5×` heartbeat) client watchdog / periodic REST health check on browser `EventSource`. |
+| **Degraded comment** | `: resume-not-durable\n\n` (`RealtimeHub` only, when Redis is unavailable) | **Suppressed** by browser `EventSource` (visible to raw stream readers) | Indicates in-memory ring fallback (`SSE_LOCAL_BUFFER_SIZE`); plan a full REST snapshot resync after disconnect. |
+| **Replay frames** | Standard `id: <id>\ndata: <json>\n\n` (or `event: reorg`) | Delivered **before** the handshake frame (`CONNECTED` on `/events`; `NOTIFICATION_STREAM_CONNECTED` on `/notifications/stream`) | Track a boolean `handshakeSeen = false` per connection. Any `id:`/`data:` frame arriving while `handshakeSeen === false` is a **replayed** event; flip `handshakeSeen = true` upon receiving `type === "CONNECTED"` or `type === "NOTIFICATION_STREAM_CONNECTED"`. Always dedupe by `eventHash` ($O(1)$ bounded LRU/Set). |
+| **Replay gap / reset** | `event: reset\ndata: {"reason":"cursor_too_old","since":"<cursor>"}\n\n` (no `id:` line) | `addEventListener("reset", …)` | Cursor fell off the buffer (or unfiltered integer ID jumped by `> 1` or moved backwards). Trigger a full REST snapshot refetch; do not merge partial deltas. |
+| **Handshake frame** | `data: {"type":"CONNECTED","requestId":"…"}\n\n` or `data: {"type":"NOTIFICATION_STREAM_CONNECTED","wallet":…}\n\n` (no `id:` line) | `onmessage` | Marks transition from **replay phase** to **live tail**. Reset reconnect backoff counter and record `requestId` for diagnostics. |
+| **Domain events** | `id: <id>\ndata: {"eventType":"<TYPE>","listingId":…,"actor":…,"ledgerSequence":…,"eventHash":…,"data":{…}}\n\n` | `onmessage` (default `"message"` event; no `event:` line) | Arrives with `eventType` (or `type`) matching a marketplace/launchpad domain event: `LISTING_CREATED`, `LISTING_UPDATED`, `LISTING_PRICE_UPDATED`, `LISTING_CANCELLED`, `LISTING_EXPIRED`, `ARTWORK_SOLD`, `AUCTION_CREATED`, `BID_PLACED`, `AUCTION_EXTENDED`, `AUCTION_BID_REFUNDED`, `AUCTION_FINALIZED`, `AUCTION_RESOLVED`, `AUCTION_CANCELLED`, `AUCTION_ADMIN_CANCELLED`, `OFFER_MADE`, `OFFER_ACCEPTED`, `OFFER_REJECTED`, `OFFER_WITHDRAWN`, `OFFER_RECLAIMED`, `DEPLOY_NORMAL_721`, `DEPLOY_NORMAL_1155`, `DEPLOY_LAZY_721`, `DEPLOY_LAZY_1155`, `ROYALTY_PAID`, `ROYALTY_SETTLEMENT`, `CONTRACT_PAUSED`, `CONTRACT_UNPAUSED`. Apply locally after `eventHash` dedupe. |
+| **Reorg & system control frames** | `event: reorg` (lowercase, with `id:`) OR unnamed `data:` with `type: "REORG" \| "CRITICAL_REORG" \| "indexer-stalled" \| "indexer-recovery-mode"` or `eventType: "REORG_ENTITY"` | `addEventListener("reorg", …)` **and** `onmessage` | Never undo state locally; refetch affected entities from REST (`REORG`/`REORG_ENTITY`) or show persistent stale banner (`CRITICAL_REORG`). |
+
+### 4. Consolidated frontend consumers & known discrepancies
+
+| Consumer file | Endpoint used | Cursor / reconnect behavior | Notes & known discrepancies |
+|---|---|---|---|
+| `frontend/elcarehub-app/src/lib/indexer.ts` (`subscribeToMarketplaceEvents`) | `${indexerUrl}/events/stream` | Tracks `msgEvent.lastEventId`, passes `?lastEventId=…` on manual reconnect; exponential backoff `baseRetryDelayMs=1000` capped at `30 000 ms`, `maxRetries=10`, event debounce `200 ms`. | **Path mismatch:** indexer mounts `GET /events` (not `/events/stream`) unless rewritten by a reverse proxy. Also listens for uppercase `REORG`/`CRITICAL_REORG` names rather than lowercase `event: reorg` and does not register `addEventListener("reset", …)`. |
+| `frontend/elcarehub-app/src/hooks/useActivityFeed.ts` | Calls `subscribeToMarketplaceEvents` | Stores `lastEventIdRef` across reconnects. | Inherits `subscribeToMarketplaceEvents` behavior. |
+| `frontend/elcarehub-app/src/hooks/useNotificationCenter.ts` | Calls `subscribeToMarketplaceEvents` | Stores `lastEventIdRef` across reconnects. | Uses marketplace event stream rather than `GET /notifications/stream`. |
+| `frontend/elcarehub-app/src/hooks/useListingHistory.ts` | `${indexerUrl}/events` | Native `EventSource` automatic reconnect (no explicit `?lastEventId=` fallback on fatal close). | Matches live indexer route `GET /events` and registers lowercase `addEventListener("reorg", …)`. |
+| `frontend/elcarehub-app/src/hooks/useMarketplace.ts` | `${config.indexerUrl}/events/stream` | Calls `es.close()` inside `es.onerror`, which **disables** native `EventSource` automatic reconnection on error. | Same `/events/stream` path mismatch as `lib/indexer.ts`. |
+| `frontend/elcarehub-app/src/components/ReorgNotifier.tsx` | `${indexerUrl}/events/stream` | Native `EventSource` automatic reconnect (does not close on `onerror`); listens on `onmessage`, `REORG`, `CRITICAL_REORG`; reloads page 3 s after `REORG`. | Same `/events/stream` path mismatch + missing lowercase `"reorg"` listener. |
+| `frontend/elcarehub-app/src/components/StaleBanner.tsx` | `${config.indexerUrl}/events/stream` | Calls `es.close()` inside `es.onerror`, which **disables** native `EventSource` automatic reconnection on error. | Same `/events/stream` path mismatch. |
+| `frontend/elcarehub-app/src/lib/indexer-consumer-example.ts` | `${baseUrl}/events` | Tracks `lastEventId`, reconnects after `5 s` on `onerror`. | Reference example checks `e.type === "reset"` inside `onmessage` instead of `addEventListener("reset", …)`. |
+
+### 5. CORS requirements for SSE
+
+Cross-origin SSE connections are governed by `indexer/src/cors.ts` (full details in [docs/guides/cors-validation.md](guides/cors-validation.md)):
+
+- **Allowed origins:** Exact match against `CORS_ORIGIN` in staging/production (empty `CORS_ORIGIN` reflects any origin in dev only).
+- **Credentials:** The server always returns `Access-Control-Allow-Credentials: true` with an echoed exact `Access-Control-Allow-Origin` (never `*`). Browser `EventSource` defaults to `withCredentials: false` and succeeds when `Access-Control-Allow-Origin` matches the page origin.
+- **Allowed & exposed headers:** `Last-Event-ID` is explicitly in `allowedHeaders` (required for `fetch`-based SSE clients or cross-origin reconnect preflights), and `X-Request-Id` is in `exposedHeaders` so browser clients can log request correlation IDs.
+
+### 6. Proxy, buffering & timeout settings
+
+Long-lived SSE streams are frequently terminated or buffered by reverse proxies unless configured explicitly:
+
+| Layer / Setting | Recommended / Actual value | Why |
+|---|---|---|
+| **Indexer response headers** | `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `Connection: keep-alive`, `X-Accel-Buffering: no` | Disables nginx/ingress response buffering so frames flush immediately. |
+| **Heartbeat interval** | `30 s` (`/events` hard-coded; `SSE_HEARTBEAT_MS=30000` on `RealtimeHub`) | Keeps NAT tables, load balancers, and reverse-proxy idle timers alive. |
+| **Reverse proxy read timeout** (nginx / ALB / Ingress) | **`>= 90 s`** (recommended `3600 s` for nginx `proxy_read_timeout`; AWS ALB idle timeout `>= 60 s`) | Must exceed the `30 s` heartbeat interval with margin; otherwise the proxy resets idle streams. |
+| **Nginx proxy directives** | `proxy_http_version 1.1;`, `proxy_set_header Connection "";`, `proxy_buffering off;`, `chunked_transfer_encoding on;` | HTTP/1.0 breaks persistent chunked streams; clearing `Connection` avoids hop-by-hop close issues. |
+| **Indexer graceful shutdown timeout** | `SHUTDOWN_TIMEOUT_MS` (default `30 000 ms`, `indexer/src/config.ts`) | On `SIGTERM`/`SIGINT`, `closeSSEClients()` ends all active streams immediately (no final frame) so `httpServer.close()` drains cleanly. |
+| **Redis subscriber reconnect delay** | `reconnectDelayMs` (`1000 ms`, `RealtimeHub`) | Re-attaches pub/sub automatically after Redis blips without dropping connected SSE clients. |
+| **Client idle watchdog** | `75 s` (`2.5 ×` heartbeat interval) | Detects half-open TCP connections behind dead proxies and triggers reconnect + REST resync. |
+| **Client backoff on fatal close** | Exponential `1 s → 2 s → 4 s …` capped at `30–60 s` with jitter (`0.5–1.5×`); wait `>= 30 s` after `503` (`SSE_CONCURRENT_PER_KEY`) | Browser `EventSource` does not auto-retry non-200 HTTP responses (`400`, `503`) per the WHATWG spec. |
