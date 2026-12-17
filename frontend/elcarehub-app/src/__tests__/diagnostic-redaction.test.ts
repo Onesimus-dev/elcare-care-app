@@ -11,7 +11,16 @@ import {
   redactPrivateKeys,
   redactMagicApiKeys,
   redactBearerTokens,
+  redactAuthHeaders,
+  redactSeedPhrases,
+  redactEmails,
   redactSensitiveData,
+  sanitizeRoute,
+  sanitizeTxHash,
+  createSupportDiagnosticExport,
+  DIAGNOSTIC_EXPORT_SCHEMA_VERSION,
+  ALLOWED_DIAGNOSTIC_EXPORT_FIELDS,
+  PROHIBITED_DIAGNOSTIC_EXPORT_FIELDS,
 } from '@/lib/diagnostic-redaction';
 
 describe('createSafeDiagnostic', () => {
@@ -174,5 +183,123 @@ describe('redactSensitiveData', () => {
     const redacted = redactSensitiveData(input);
 
     expect(redacted).toBe(input);
+  });
+});
+
+describe('redactAuthHeaders, redactSeedPhrases, and redactEmails (Issue #1250)', () => {
+  it('redacts full auth headers and credential query parameters', () => {
+    const input = [
+      'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abc.def',
+      'X-Operator-Token: super-secret-op-token',
+      'X-API-Key: key_12345',
+      'Cookie: session=abc123',
+      'GET /admin/audit?operator_token=topsecret&limit=10',
+    ].join('\n');
+
+    const redacted = redactAuthHeaders(input);
+
+    expect(redacted).toContain('Authorization: [REDACTED_AUTH_HEADER]');
+    expect(redacted).toContain('X-Operator-Token: [REDACTED_AUTH_HEADER]');
+    expect(redacted).toContain('X-API-Key: [REDACTED_AUTH_HEADER]');
+    expect(redacted).toContain('Cookie: [REDACTED_AUTH_HEADER]');
+    expect(redacted).toContain('?operator_token=[REDACTED]&limit=10');
+    expect(redacted).not.toContain('super-secret-op-token');
+    expect(redacted).not.toContain('topsecret');
+  });
+
+  it('redacts labeled and standalone BIP-39 seed phrases (12–24 words) without mangling normal prose', () => {
+    const mnemonic12 = 'abandon ability able about above absent absorb abstract absurd abuse access accident';
+    const mnemonic15 = 'abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve';
+    expect(redactSeedPhrases(`recovery phrase: ${mnemonic12}`)).toBe(
+      'recovery phrase: [REDACTED_SEED_PHRASE]',
+    );
+    expect(redactSeedPhrases(mnemonic12)).toBe('[REDACTED_SEED_PHRASE]');
+    expect(redactSeedPhrases(mnemonic15)).toBe('[REDACTED_SEED_PHRASE]');
+
+    const normalError = 'Transaction failed: Insufficient token balance on testnet.';
+    expect(redactSeedPhrases(normalError)).toBe(normalError);
+  });
+
+  it('redacts email addresses', () => {
+    expect(redactEmails('Magic login failed for collector@example.com')).toBe(
+      'Magic login failed for [REDACTED_EMAIL]',
+    );
+  });
+});
+
+describe('createSupportDiagnosticExport (Issue #1250)', () => {
+  const VALID_TX_HASH = 'a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890';
+
+  it('builds a sample export that contains only allowed fields and passes all redaction rules', () => {
+    const sampleExport = createSupportDiagnosticExport({
+      appVersion: '1.2.3',
+      route: '/listings/42?operator_token=leaked&email=user@example.com#section',
+      network: 'testnet',
+      indexerStatus: { status: 'degraded', lagLedgers: 12 },
+      txHash: VALID_TX_HASH,
+      errorCode: 'Contract#23',
+      errorMessage: 'Insufficient token balance to complete purchase',
+      requestId: 'req_0192837465',
+      walletType: 'Freighter',
+      timestamp: '2026-12-17T20:00:00.000Z',
+    });
+
+    expect(sampleExport.schemaVersion).toBe(DIAGNOSTIC_EXPORT_SCHEMA_VERSION);
+    expect(sampleExport.appVersion).toBe('1.2.3');
+    expect(sampleExport.route).toBe('/listings/42');
+    expect(sampleExport.network).toBe('testnet');
+    expect(sampleExport.indexerStatus).toEqual({ status: 'degraded', lagLedgers: 12 });
+    expect(sampleExport.txHash).toBe(VALID_TX_HASH);
+    expect(sampleExport.errorCode).toBe('Contract#23');
+
+    // Every exported key must be in the explicit allowlist
+    const allowedSet = new Set<string>(ALLOWED_DIAGNOSTIC_EXPORT_FIELDS);
+    for (const key of Object.keys(sampleExport)) {
+      expect(allowedSet.has(key)).toBe(true);
+    }
+
+    // No prohibited key may exist on the exported object
+    for (const prohibited of PROHIBITED_DIAGNOSTIC_EXPORT_FIELDS) {
+      expect(sampleExport).not.toHaveProperty(prohibited);
+    }
+
+    // Sample export must pass existing redaction assertions cleanly and idempotently
+    const serialized = JSON.stringify(sampleExport);
+    expect(serialized).not.toMatch(/\bS[A-Z2-7]{55}\b/);
+    expect(serialized).not.toMatch(/pk_(live|test)_[a-zA-Z0-9]+/);
+    expect(serialized).not.toMatch(/Bearer\s+[a-zA-Z0-9._-]+/i);
+    expect(serialized).not.toContain('leaked');
+    expect(serialized).not.toContain('user@example.com');
+    expect(redactSensitiveData(serialized)).toBe(serialized);
+  });
+
+  it('sanitizes accidental secrets in errorCode/errorMessage and rejects invalid txHash', () => {
+    // Valid 56-char SEP-23 base32 format (S + 55 [A-Z2-7] chars)
+    const fakeSecretKey = 'SBXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLM';
+    const exported = createSupportDiagnosticExport({
+      route: 'https://app.elcarehub.xyz/auctions/7?token=secret123',
+      network: 'mainnet',
+      indexerStatus: 'ok',
+      txHash: fakeSecretKey, // not a 64-hex tx hash -> must be dropped
+      errorCode: `ERR:${fakeSecretKey}`,
+      errorMessage: 'Auth failed with Authorization: Bearer secret.jwt.token for alice@example.com',
+    });
+
+    expect(exported.route).toBe('/auctions/7');
+    expect(exported.txHash).toBeUndefined();
+    expect(exported.errorCode).toBe('ERR:[REDACTED_PRIVATE_KEY]');
+    expect(exported.errorCode).not.toContain('SBXYZ');
+    expect(exported.errorMessage).toContain('[REDACTED_AUTH_HEADER]');
+    expect(exported.errorMessage).toContain('[REDACTED_EMAIL]');
+    expect(exported.errorMessage).not.toContain('secret.jwt.token');
+    expect(exported.errorMessage).not.toContain('alice@example.com');
+  });
+
+  it('sanitizes route and txHash helpers directly', () => {
+    expect(sanitizeRoute('/checkout?api_key=123#pay')).toBe('/checkout');
+    expect(sanitizeRoute('https://elcarehub.xyz/profile/GABC?token=abc')).toBe('/profile/GABC');
+    expect(sanitizeRoute('')).toBe('/');
+    expect(sanitizeTxHash(VALID_TX_HASH.toUpperCase())).toBe(VALID_TX_HASH);
+    expect(sanitizeTxHash('not-a-hash')).toBeUndefined();
   });
 });

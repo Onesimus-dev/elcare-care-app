@@ -113,10 +113,13 @@ export function redactBearerTokens(input: string): string {
 
 /**
  * Applies all redaction rules to a string.
- * 
+ *
  * Use this for logging error messages or user-provided text that may
  * accidentally contain credentials.
- * 
+ *
+ * Time complexity: O(n) in input length (fixed count of linear regex passes).
+ * Space complexity: O(n) for the redacted output string.
+ *
  * @param input - String to redact
  * @returns Redacted string safe for logging or support
  */
@@ -125,5 +128,222 @@ export function redactSensitiveData(input: string): string {
   redacted = redactPrivateKeys(redacted);
   redacted = redactMagicApiKeys(redacted);
   redacted = redactBearerTokens(redacted);
+  redacted = redactAuthHeaders(redacted);
+  redacted = redactSeedPhrases(redacted);
+  redacted = redactEmails(redacted);
   return redacted;
+}
+
+// ── Additional redactors (Issue #1250) ────────────────────────────────────────
+
+const AUTH_HEADER_REGEX =
+  /\b(Authorization|Proxy-Authorization|X-Operator-Token|X-Admin-Token|X-API-Key|Cookie|Set-Cookie)\s*:\s*(?:(?:Bearer|Basic|Digest|Token|ApiKey)\s+)?[^\s\r\n;,]+(?:;\s*[^\s\r\n;,=]+=[^\s\r\n;,]+)*/gi;
+
+const AUTH_QUERY_PARAM_REGEX =
+  /([?&](?:operator_token|token|api_key|apikey|access_token|secret|auth|session)=)[^&\s#]+/gi;
+
+const LABELED_SEED_PHRASE_REGEX =
+  /\b((?:seed|mnemonic|recovery)(?:\s+phrase)?\s*[:=]\s*)([a-z]{3,8}(?:\s+[a-z]{3,8}){11,23})\b/gi;
+
+const STANDALONE_SEED_PHRASE_REGEX =
+  /(^|[\r\n"'])([a-z]{3,8}(?: [a-z]{3,8}){23}|[a-z]{3,8}(?: [a-z]{3,8}){20}|[a-z]{3,8}(?: [a-z]{3,8}){17}|[a-z]{3,8}(?: [a-z]{3,8}){14}|[a-z]{3,8}(?: [a-z]{3,8}){11})(?=$|[\r\n"'])/gm;
+
+const EMAIL_REGEX =
+  /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g;
+
+const STELLAR_TX_HASH_REGEX = /^[0-9a-fA-F]{64}$/;
+
+/**
+ * Redacts full authentication headers and credential-bearing query parameters.
+ * Time: O(n), Space: O(n).
+ */
+export function redactAuthHeaders(input: string): string {
+  return input
+    .replace(AUTH_HEADER_REGEX, '$1: [REDACTED_AUTH_HEADER]')
+    .replace(AUTH_QUERY_PARAM_REGEX, '$1[REDACTED]');
+}
+
+/**
+ * Redacts 12-, 15-, 18-, 21-, or 24-word BIP-39 style seed/recovery phrases
+ * (English wordlist words are 3–8 lowercase letters).
+ * Matches explicitly labeled phrases or standalone valid-length lowercase phrases
+ * to avoid corrupting normal error prose.
+ * Time: O(n), Space: O(n).
+ */
+export function redactSeedPhrases(input: string): string {
+  return input
+    .replace(LABELED_SEED_PHRASE_REGEX, '$1[REDACTED_SEED_PHRASE]')
+    .replace(STANDALONE_SEED_PHRASE_REGEX, '$1[REDACTED_SEED_PHRASE]');
+}
+
+/**
+ * Redacts email addresses when not needed for triage.
+ * Time: O(n), Space: O(n).
+ */
+export function redactEmails(input: string): string {
+  return input.replace(EMAIL_REGEX, '[REDACTED_EMAIL]');
+}
+
+// ── Support Diagnostic Export Template (Issue #1250) ──────────────────────────
+
+export const DIAGNOSTIC_EXPORT_SCHEMA_VERSION = 'elcarehub.diagnostic-export.v1' as const;
+
+export const ALLOWED_DIAGNOSTIC_EXPORT_FIELDS = [
+  'schemaVersion',
+  'timestamp',
+  'appVersion',
+  'route',
+  'network',
+  'indexerStatus',
+  'txHash',
+  'errorCode',
+  'errorMessage',
+  'requestId',
+  'walletType',
+] as const;
+
+export const PROHIBITED_DIAGNOSTIC_EXPORT_FIELDS = [
+  'privateKey',
+  'secretSeed',
+  'seedPhrase',
+  'mnemonic',
+  'email',
+  'authorizationHeader',
+  'operatorToken',
+  'adminToken',
+  'apiKey',
+  'sessionToken',
+  'cookies',
+  'rawUrlWithQuery',
+  'walletExtensionState',
+] as const;
+
+export type IndexerDiagnosticHealthState = 'ok' | 'degraded' | 'down' | 'unknown';
+
+export interface IndexerDiagnosticStatus {
+  status: IndexerDiagnosticHealthState;
+  lagLedgers?: number | null;
+}
+
+export interface SupportDiagnosticExport {
+  schemaVersion: typeof DIAGNOSTIC_EXPORT_SCHEMA_VERSION;
+  timestamp: string;
+  appVersion: string;
+  route: string;
+  network: string;
+  indexerStatus: IndexerDiagnosticStatus;
+  txHash?: string;
+  errorCode: string;
+  errorMessage?: string;
+  requestId?: string;
+  walletType?: string;
+}
+
+export interface SupportDiagnosticExportInput {
+  appVersion?: string;
+  route?: string;
+  network?: string;
+  indexerStatus?: IndexerDiagnosticStatus | IndexerDiagnosticHealthState;
+  txHash?: string;
+  errorCode?: string;
+  errorMessage?: string;
+  requestId?: string;
+  walletType?: string;
+  timestamp?: string;
+}
+
+/**
+ * Normalizes a route to pathname-only, stripping origin, query string, and hash
+ * fragments so credential-bearing URL parameters are never exported.
+ * Time: O(n), Space: O(n).
+ */
+export function sanitizeRoute(route?: string): string {
+  if (!route || !route.trim()) return '/';
+  const trimmed = route.trim();
+  const queryOrHashIdx = trimmed.search(/[?#]/);
+  const withoutQuery = queryOrHashIdx >= 0 ? trimmed.slice(0, queryOrHashIdx) : trimmed;
+
+  if (/^https?:\/\//i.test(withoutQuery)) {
+    try {
+      const parsed = new URL(withoutQuery);
+      return redactSensitiveData(parsed.pathname || '/');
+    } catch {
+      return '/';
+    }
+  }
+
+  const normalized = withoutQuery.startsWith('/') ? withoutQuery : `/${withoutQuery}`;
+  return redactSensitiveData(normalized);
+}
+
+/**
+ * Validates a Stellar transaction hash (64-character hex SHA-256 of tx XDR).
+ * Rejects non-matching strings so accidentally pasted secret keys (S...) or
+ * tokens cannot enter the export via the txHash field.
+ * Time: O(1) bounded to 64 chars, Space: O(1).
+ */
+export function sanitizeTxHash(txHash?: string): string | undefined {
+  if (!txHash) return undefined;
+  const trimmed = txHash.trim();
+  return STELLAR_TX_HASH_REGEX.test(trimmed) ? trimmed.toLowerCase() : undefined;
+}
+
+function normalizeIndexerStatus(
+  input?: IndexerDiagnosticStatus | IndexerDiagnosticHealthState,
+): IndexerDiagnosticStatus {
+  if (!input) return { status: 'unknown' };
+  if (typeof input === 'string') {
+    return { status: input };
+  }
+  const normalized: IndexerDiagnosticStatus = { status: input.status };
+  if (typeof input.lagLedgers === 'number' && Number.isFinite(input.lagLedgers) && input.lagLedgers >= 0) {
+    normalized.lagLedgers = Math.trunc(input.lagLedgers);
+  } else if (input.lagLedgers === null) {
+    normalized.lagLedgers = null;
+  }
+  return normalized;
+}
+
+/**
+ * Builds a schema-versioned, allowlist-only diagnostic export bundle for support.
+ *
+ * Only safe diagnostic fields are copied; every string field is sanitized via
+ * `redactSensitiveData()`, query parameters are stripped from `route`, and
+ * `txHash` is strictly validated as a 64-hex Stellar transaction hash.
+ *
+ * Time complexity: O(n) over total input string length.
+ * Space complexity: O(n) for the constructed output object.
+ */
+export function createSupportDiagnosticExport(
+  input: SupportDiagnosticExportInput,
+): SupportDiagnosticExport {
+  const bundle: SupportDiagnosticExport = {
+    schemaVersion: DIAGNOSTIC_EXPORT_SCHEMA_VERSION,
+    timestamp: input.timestamp ?? new Date().toISOString(),
+    appVersion: redactSensitiveData(
+      input.appVersion || process.env.NEXT_PUBLIC_APP_VERSION || 'unknown',
+    ),
+    route: sanitizeRoute(input.route),
+    network: redactSensitiveData(
+      input.network || process.env.NEXT_PUBLIC_STELLAR_NETWORK || 'unknown',
+    ),
+    indexerStatus: normalizeIndexerStatus(input.indexerStatus),
+    errorCode: redactSensitiveData(input.errorCode?.trim() || 'UNKNOWN_ERROR'),
+  };
+
+  const validTxHash = sanitizeTxHash(input.txHash);
+  if (validTxHash) {
+    bundle.txHash = validTxHash;
+  }
+  if (input.errorMessage) {
+    bundle.errorMessage = redactSensitiveData(input.errorMessage);
+  }
+  if (input.requestId) {
+    bundle.requestId = redactSensitiveData(input.requestId);
+  }
+  if (input.walletType) {
+    bundle.walletType = redactSensitiveData(input.walletType);
+  }
+
+  return bundle;
 }
