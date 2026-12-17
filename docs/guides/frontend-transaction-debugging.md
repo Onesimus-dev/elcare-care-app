@@ -128,3 +128,15 @@ When a transaction fails, `frontend/elcarehub-app/src/lib/errors.ts` extracts th
   NEXT_PUBLIC_STELLAR_NETWORK="testnet"
   NEXT_PUBLIC_MAGIC_PUBLISHABLE_KEY="pk_live_[REDACTED]"
   ```
+---
+
+## 7. Route Coverage Matrix
+
+When reproducing or writing tests for a route-specific failure, consult the
+[route coverage matrix](route-coverage-matrix.md). It inventories every page
+and API route under `frontend/elcarehub-app/src/app`, classifies each as
+public / wallet-required / admin-gated, lists the route's loading/error
+files, its expected indexer REST/SSE and contract-call dependencies, and the
+E2E fixture (or unit-test fallback, flagged as an E2E gap) that covers it.
+Use it to pick the session state, viewport, and mock/live-chain combination
+a reproduction or new Playwright spec needs.
