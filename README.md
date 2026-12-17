@@ -107,35 +107,74 @@ The platform celebrates African heritage — from Benin bronze sculptures to Tin
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                  Browser (Next.js 14 — App Router)              │
-│                                                                 │
-│  Freighter Wallet ──┐                                           │
-│  Magic.link        ─┼──► Signs Soroban Transactions            │
-│                     │          │                                │
-│                     │          ▼                                │
-│              Reads ◄─── Stellar Testnet / Mainnet               │
-│              from        (Soroban Smart Contracts)              │
-│              Indexer                                            │
-└──────────────────┬──────────────────────────────────────────────┘
-                   │ HTTP / SSE
-┌──────────────────▼──────────────────────────────────────────────┐
-│                  Indexer  (Node.js + Express : 4000)            │
-│                                                                 │
-│  Stellar RPC polling ──► XDR event decoder ──► Re-org detect   │
-│  Redis cache (TTL)   ──► REST API           ──► SSE stream      │
-└──────────────────┬──────────────────────────────────────────────┘
-                   │ Prisma ORM
-┌──────────────────▼──────────────────────────────────────────────┐
-│                  PostgreSQL Database                             │
-│  SyncState · Listing · Auction · Offer · Collection             │
-│  MarketplaceEvent · RoyaltyStats                                │
-└─────────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────┐
+│          Browser  (Next.js 14 — App Router, port 3000)             │
+│                                                                    │
+│  Freighter wallet ext. ──┐                                         │
+│  Magic.link (email/key) ─┼──► Signs Soroban transactions          │
+│  NEXT_PUBLIC_MAGIC_API_KEY│          │                             │
+│                           │          ▼                             │
+│  Frontend routes:         │   Stellar Testnet / Mainnet            │
+│  /marketplace /auctions   │   Soroban Smart Contracts              │
+│  /launchpad /admin        │   env: MARKETPLACE_CONTRACT_ID         │
+│  /collections /wallet     │        STELLAR_NETWORK_PASSPHRASE      │
+│                           │                                        │
+│  Reads from Indexer ◄─────┼── REST + SSE (port 4000)              │
+└────────────────┬──────────┴────────────────────────────────────────┘
+                 │  HTTP REST + Server-Sent Events
+┌────────────────▼────────────────────────────────────────────────────┐
+│          Indexer  (Node.js + Express, port 4000)                    │
+│          env: DATABASE_URL · REDIS_URL · STELLAR_RPC_URL            │
+│               OPERATOR_TOKEN · HEALTH_DETAILS_TOKEN                 │
+│                                                                     │
+│  REST API        ──► cache-middleware ──► Redis (TTL cache)         │
+│  GET /events     ──► realtime/hub.ts  ──► Redis Streams (SSE)       │
+│  GET /health     ──► health.ts        (DB + RPC + Redis probes)     │
+│  GET /metrics    ──► Prometheus scrape endpoint                     │
+│                                                                     │
+│  Ingestion pipeline:                                                │
+│  poller.ts ──► event-sync.ts ──► parser.ts ──► PostgreSQL          │
+│  reorg.ts (hash continuity) ──► gap-repair.ts ──► backfill.ts      │
+│                                                                     │
+│  Background services:                                               │
+│  keeper/     — TTL renewal · expire_listing · finalize_auction     │
+│  notification/ — post-event delivery pipeline (async)              │
+│  financial-reconciler.ts — settlement reconciliation               │
+│  moderation-routes.ts    — content moderation overlay              │
+│  privacy-routes.ts       — wallet privacy / data deletion          │
+└──────────┬──────────────────────────────────┬───────────────────────┘
+           │  Prisma ORM                       │  SCAN / SETEX / XADD
+           ▼                                  ▼
+┌──────────────────────┐         ┌───────────────────────────────────┐
+│  PostgreSQL (5432)   │         │  Redis 7.x (6379)                 │
+│  env: DATABASE_URL   │         │  env: REDIS_URL                   │
+│                      │         │                                   │
+│  Listing · Auction   │         │  cache:/ — HTTP response cache    │
+│  Offer · Collection  │         │  activity:recent — activity feed  │
+│  MarketplaceEvent    │         │  collection_fee:* — on-chain fee  │
+│  SyncState           │         │  lock:* — thundering-herd lock    │
+│  LedgerCheckpoint    │         │  abuse:quota/block:* — rate ctrl  │
+│  TrackedContract     │         │  sse:events — SSE replay stream   │
+│  DeadLetterEvent     │         │  (see docs/runbooks/              │
+│  Notification        │         │   redis-key-registry.md)          │
+└──────────────────────┘         └───────────────────────────────────┘
 
-           ┌────────────┐
-           │   Pinata   │  IPFS — artwork images + NFT metadata JSON
-           └────────────┘
+           ┌──────────────────────────────────────┐
+           │  Pinata / IPFS                        │
+           │  env: PINATA_JWT                      │
+           │       NEXT_PUBLIC_PINATA_GATEWAY      │
+           │                                      │
+           │  NFT artwork images                  │
+           │  Metadata JSON (title, description,  │
+           │  attributes)                         │
+           │  CID stored on-chain + in DB         │
+           └──────────────────────────────────────┘
 ```
+
+**Full diagram with component ownership, async paths, and env-var annotations:**
+see [docs/guides/local-architecture.md](docs/guides/local-architecture.md)
+
+
 
 
 ---
@@ -147,6 +186,7 @@ For detailed architectural walk-throughs, component boundaries, and step-by-step
 | Guide | Description |
 |---|---|
 | 🏗️ **[Local Architecture](docs/guides/local-architecture.md)** | Full-stack local setup, service communication, and diagnostic flow |
+| 📋 **[API Quick Reference](docs/guides/api-quick-reference.md)** | All indexer REST routes with auth, cache TTL, and pagination style |
 | 🦀 **[Contract Testing](docs/guides/contract-testing.md)** | Building WASM, executing Rust unit tests, and debugging contract errors |
 | 🔄 **[Indexer Ingestion](docs/guides/indexer-ingestion.md)** | RPC polling, re-org detection, stall recovery, and ledger gap backfilling |
 | 🏷️ **[Event Parsing](docs/guides/event-parsing.md)** | Soroban XDR event decoding, Zod schemas, and topic resolution |

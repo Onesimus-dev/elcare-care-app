@@ -1,5 +1,11 @@
 # Poller Health Checklist
 
+**Owner:** Backend Lead · escalation → on-call SRE  
+**Dependencies:** Indexer process, Stellar RPC endpoint, PostgreSQL (`SyncState` table), Prometheus metrics  
+**Triggers:** Any alert from `indexer/prometheus-alerts.yml`; support escalation; any post-deploy verification  
+**Expected state:** `indexer_stalled == 0`; `indexer_latest_ledger_processed` advancing every ~5 s; `/health` → `ok`; `/readyz` → 200  
+**Recovery objective:** This checklist is classification-only. For recovery, follow [stalled-ingestion.md](./stalled-ingestion.md) or [reorganization.md](./reorganization.md) as directed.
+
 **Issue:** #1063 · **Audience:** on-call operators · **Mutates data:** No (all checks are read-only)
 
 This checklist classifies the poller as **Healthy**, **Degraded**,

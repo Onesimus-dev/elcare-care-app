@@ -1,5 +1,11 @@
 # Runbook: Database Outage
 
+**Owner:** Backend Lead · escalation → CTO  
+**Dependencies:** PostgreSQL, Prisma ORM, indexer process  
+**Triggers:** `GET /health` returns 503 with `"database": {"status":"down"}`; `P1001` / `P1008` Prisma errors; `indexer_stalled == 1`  
+**Expected state:** PostgreSQL healthy, indexer ingesting, `GET /health` returns 200  
+**Recovery objective (RTO):** < 15 minutes for container/pool failures; < 60 minutes for disk or hardware issues
+
 **Incident Type:** PostgreSQL unavailable or severely degraded  
 **Severity:** CRITICAL — Indexer stops ingesting; API returns 503; user data inaccessible
 

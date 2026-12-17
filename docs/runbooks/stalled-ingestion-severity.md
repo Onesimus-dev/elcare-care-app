@@ -1,7 +1,12 @@
 # Stalled Ingestion — Severity Classification
 
+**Owner:** `indexer-team` (primary) · escalation → on-call SRE → Backend Lead  
+**Dependencies:** Prometheus alert rules (`indexer/prometheus-alerts.yml`), Grafana, indexer health endpoints  
+**Triggers:** Any alert in `elcarehub_indexer` Prometheus group fires  
+**Expected state:** `elcarehub_sync_lag_ledgers < 100`; `indexer_stalled == 0`; no active Prometheus alerts  
+**Recovery objective:** Classify first (< 2 minutes); then follow [stalled-ingestion.md](./stalled-ingestion.md) for recovery
+
 **Issue:** Reliability, Security, and Operations  
-**Owner:** `indexer-team` (primary), on-call SRE (escalation)  
 **Alert source:** `indexer/prometheus-alerts.yml` (group `elcarehub_indexer`)  
 **Related runbook:** [stalled-ingestion.md](./stalled-ingestion.md)
 

@@ -1,5 +1,12 @@
 # Runbook: Contract Pause and Unpause
 
+**Owner:** Security Lead · escalation → CTO (always cc'd)  
+**Dependencies:** Soroban marketplace contract (`MARKETPLACE_CONTRACT_ID`), admin Stellar key (`ADMIN_SECRET`), Stellar RPC endpoint  
+**Triggers:** Active exploit detected; critical bug confirmed; NFT collection flagged fraudulent; compromised admin key (see [compromised-admin-key.md](./compromised-admin-key.md)); scheduled maintenance  
+**Expected state (paused):** `is_paused` returns `true`; all state-changing contract calls revert with `ContractPaused`  
+**Expected state (unpaused):** `is_paused` returns `false`; `GET /readyz` → 200  
+**Recovery objective (RTO):** Pause within 2 minutes of incident confirmation; unpause only after pre-unpause checklist is complete
+
 **Incident Type:** Emergency halt of marketplace operations  
 **Severity:** CRITICAL — All new buys, bids, and offers are blocked while paused
 
