@@ -1,5 +1,11 @@
 # Runbook: Wallet Incompatibility
 
+**Owner:** Frontend Lead · escalation → Backend Lead (network config issues)  
+**Dependencies:** Freighter browser extension; Magic.link SDK + API key (`NEXT_PUBLIC_MAGIC_API_KEY`); `NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE`; `@stellar/stellar-sdk` version parity between frontend and indexer  
+**Triggers:** Sentry `WalletSigningError`; `elcarehub_sales_total` drop; user reports of transaction failure or wallet connection errors  
+**Expected state:** Transactions submit successfully for both Freighter and Magic.link users; Sentry wallet error rate at baseline  
+**Recovery objective (RTO):** < 15 minutes; rollback frontend deployment if a recent deploy caused the regression
+
 **Incident Type:** Freighter or Magic.link wallet fails to sign or submit transactions  
 **Severity:** HIGH — Users cannot buy, bid, list, or interact with the marketplace
 

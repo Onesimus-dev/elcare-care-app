@@ -1,5 +1,11 @@
 # Runbook: Pinata / IPFS Outage
 
+**Owner:** Frontend Lead · escalation → DevOps  
+**Dependencies:** Pinata API (`PINATA_JWT`), IPFS gateway (`NEXT_PUBLIC_PINATA_GATEWAY`), indexer IPFS fetch worker  
+**Triggers:** Sentry `Failed to upload file to Pinata`; indexer logs repeated `Failed to fetch IPFS metadata for CID`; user reports of missing NFT images or broken listing creation  
+**Expected state:** Pinata `/data/testAuthentication` → 200; gateway serves known CIDs; Sentry error rate at baseline  
+**Recovery objective (RTO):** Maintenance banner within 5 minutes; full recovery when Pinata restores service
+
 **Incident Type:** Pinata API unavailable or NFT metadata unreachable  
 **Severity:** MEDIUM — New listing creation fails; existing NFT images may not load
 

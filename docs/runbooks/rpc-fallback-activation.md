@@ -1,9 +1,14 @@
 # RPC Fallback Activation Procedure
 
+**Owner:** On-call operator · escalation → Backend Lead  
+**Dependencies:** Stellar RPC endpoint (`STELLAR_RPC_URL`), indexer process, Kubernetes secret or `indexer/.env`  
+**Triggers:** `indexer_stalled == 1` for > 2 min; `indexer_ledger_lag > 500`; RPC errors in indexer logs; `/readyz` non-200  
+**Expected state:** `stalled=false`; `indexer_ledger_lag < 100` within 5 minutes of restart; `/readyz` → 200  
+**Recovery objective (RTO):** < 10 minutes from detection to recovered sync
+
 **Issue**: [#1116](https://github.com/Elcare-care/elcare-care-app/issues/1116)  
 **Category**: Reliability, Security, and Operations  
 **Severity**: HIGH  
-**Owner**: On-call operator  
 **Last updated**: 2026-07-27
 
 ---

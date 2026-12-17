@@ -1,5 +1,11 @@
 # Runbook: Stalled Ingestion
 
+**Owner:** Backend Lead · escalation → DevOps → CTO  
+**Dependencies:** Stellar RPC endpoint (`STELLAR_RPC_URL`), PostgreSQL, Redis  
+**Triggers:** `indexer_stalled == 1`; `elcarehub_poller_stall_total{level="critical"}` rate > 0; `GET /readyz` → 503; SSE `indexer-stalled` event  
+**Expected state:** `indexer_stalled == 0`; `sync_lag.lagLedgers < 100`; ledger counter advancing every ~5 s  
+**Recovery objective (RTO):** < 15 minutes
+
 **Incident Type:** Indexer has stopped processing new ledgers  
 **Severity:** HIGH — Users see stale data; new transactions don't appear in UI
 

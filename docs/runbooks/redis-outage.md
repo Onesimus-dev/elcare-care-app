@@ -1,5 +1,11 @@
 # Runbook: Redis Outage
 
+**Owner:** Backend Lead · escalation → DevOps  
+**Dependencies:** Redis 7.x instance (`REDIS_URL`); indexer process (cache-middleware, cache-service, hub.ts, abuse-detection)  
+**Triggers:** `GET /health` → `"redis": {"status":"down"}`; `Redis connection error: ECONNREFUSED` in logs; `elcarehub_sse_degraded_fallback_total` rising  
+**Expected state:** `redis-cli PING` returns `PONG`; `GET /health` → `"redis": {"status":"ok"}`; API p95 latency ≤ 100 ms  
+**Recovery objective (RTO):** < 10 minutes; indexer continues degraded without Redis
+
 **Incident Type:** Redis cache unavailable or degraded  
 **Severity:** MEDIUM — API latency spikes; SSE replay fails; cache misses degrade UX
 

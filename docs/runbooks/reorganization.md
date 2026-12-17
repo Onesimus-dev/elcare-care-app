@@ -1,5 +1,11 @@
 # Runbook: Chain Reorganization
 
+**Owner:** Backend Lead · escalation → DevOps → CTO  
+**Dependencies:** Stellar RPC endpoint, PostgreSQL (`SyncState`, `LedgerCheckpoint`, `MarketplaceEvent` tables), Redis  
+**Triggers:** Log line `Re-org detected at ledger X`; `indexer_open_ledger_gaps{source="reorg"}` > 0; `indexer_stalled == 1` (deep reorg only)  
+**Expected state:** No re-org log lines; `indexer_open_ledger_gaps{source="reorg"} == 0`; `SyncState.lastLedger` advancing monotonically  
+**Recovery objective (RTO):** < 5 minutes for shallow (≤ 100 ledgers, auto-recovered); < 60 minutes for deep reorg requiring manual rollback
+
 **Incident Type:** Stellar ledger reorg detected; indexer rolled back events  
 **Severity:** MEDIUM for shallow (< 10 ledgers) / HIGH for deep (> 100 ledgers)
 
