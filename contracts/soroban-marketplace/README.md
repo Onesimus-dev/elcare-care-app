@@ -63,11 +63,95 @@ This contract manages the complete lifecycle of on-chain marketplace listings, a
 | Function | Auth | Description |
 |----------|------|-------------|
 | `create_auction(creator, token, collection, token_id, reserve_price, duration, recipients)` | creator | Creates an auction. `duration` must be ≥ `MIN_AUCTION_DURATION` (3 600 s / 1 hour); rejects with `InvalidAuctionDuration` otherwise. |
-| `place_bid(bidder, auction_id, bid_amount)` | bidder | Places a bid above the current highest. Appends a `BidRecord` to the bounded on-chain history (capped to `BID_HISTORY_CAP = 20`). |
-| `finalize_auction(caller, auction_id)` | anyone | Finalizes after `end_time` — transfers NFT to winner and distributes funds. |
+| `place_bid(bidder, auction_id, bid_amount)` | bidder | Places a bid above the current highest. Appends a `BidRecord` to the bounded on-chain history (capped to `BID_HISTORY_CAP`). |
+| `finalize_auction(caller, auction_id)` | anyone | Finalizes after `end_time` — transfers NFT to winner and distributes funds if reserve met; cancels and returns NFT if no bids. |
 | `cancel_auction(creator, auction_id)` | creator | Cancels a no-bid auction before it ends. |
+| `admin_cancel_auction(admin, auction_id)` | admin (ProtocolConfig / EmergencyPause) | Administrative/emergency cancellation; refunds active bidder 100% and returns NFT to creator. |
 | `get_auction(auction_id)` | — | Returns full `Auction` struct. |
-| `get_auction_bids(auction_id)` | — | Returns the bounded bid history (`Vec<BidRecord>`) in chronological order (oldest → newest). At most `BID_HISTORY_CAP` (20) entries are retained; older bids are evicted. Returns an empty vec when no bids have been placed. |
+| `get_auction_bids(auction_id)` | — | Returns the bounded bid history (`Vec<BidRecord>`) in chronological order (oldest → newest). At most `bid_history_cap` (1–200, default 50) entries are retained; older bids are evicted. |
+
+#### Anti-Sniping & Auction Extension Boundaries (Issue #1085)
+
+Auctions incorporate an anti-sniping dynamic time-extension engine ("soft close") to protect participants against last-second automated sniping.
+
+##### Configuration Inventory
+
+| Setting / Constant | Type | Default | Scope | Description |
+|---|---|---|---|---|
+| `extension_window` | `u64` (seconds) | `600` (10 min) | Per-auction snapshot | Duration added to the current timestamp (`now + extension_window`) when an extension triggers. Configured via `set_auction_extension_window(secs)`. |
+| `extension_trigger` | `u64` (seconds) | `0` (disabled) | Per-auction snapshot | Threshold before `end_time`. If remaining time `< extension_trigger`, the anti-sniping extension fires. Configured via `set_auction_extension_trigger(secs)`. |
+| `max_extensions` | `u32` (count) | `0` (unlimited) | Per-auction snapshot | Hard cap on total extensions allowed per auction. Configured via `set_auction_max_extensions(max)`. `0` denotes unlimited extensions up to the duration cap. |
+| `MAX_TOTAL_AUCTION_DURATION` | `u64` (seconds) | `2_592_000` (30 days) | Global contract constant | Absolute ceiling for auction lifespan. An extension can never set `end_time > original_end_time + MAX_TOTAL_AUCTION_DURATION`. |
+| `MIN_AUCTION_DURATION` | `u64` (seconds) | `3_600` (1 hour) | Global contract constant | Minimum initial auction duration enforced at creation time. |
+
+*Note: All auction settings are snapshotted into the `Auction` struct at creation time (`create_auction`). Subsequent changes by protocol governance do not retroactively alter in-flight auctions.*
+
+##### Boundary & Edge-Case Behavior Matrix
+
+| Scenario | Condition | Last Permitted Bid Timestamp | Extension Triggered? | Final `end_time` Behavior | Event Emitted | Error / Result |
+|---|---|---|---|---|---|---|
+| **Expired Auction** | `now >= end_time` | `end_time - 1` | No | Unchanged | None | Reverts with `AuctionExpired` (Error #12) |
+| **Normal Bid Outside Trigger** | `end_time - now >= extension_trigger` | `end_time - 1` | No | Unchanged (`end_time`) | `BidPlacedEvent` | Bid accepted; no extension |
+| **Qualifying Bid Inside Trigger** | `end_time - now < extension_trigger` and caps not met | `end_time - 1` | **Yes** | Extended to `now + extension_window`; `extension_count += 1` | `BidPlacedEvent`, `AuctionExtendedEvent` | Bid accepted; auction extended |
+| **Max Extensions Cap Hit** | `end_time - now < extension_trigger` and `max_extensions > 0` and `extension_count >= max_extensions` | `end_time - 1` | **Suppressed** | Unchanged (`end_time`); `extension_count` unchanged | `BidPlacedEvent` | Bid accepted; extension suppressed |
+| **Max Duration Cap Exceeded** | `end_time - now < extension_trigger` and `now + extension_window > original_end_time + 2_592_000` | `end_time - 1` | **Suppressed** | Unchanged (`end_time`); `extension_count` unchanged | `BidPlacedEvent` | Bid accepted; extension suppressed |
+| **Zero Extension Window** | `extension_trigger > 0` and `extension_window == 0` | `end_time - 1` | **Suppressed** | Unchanged (`end_time`) | `BidPlacedEvent` | Bid accepted; extension suppressed (misconfiguration guard) |
+| **Finalization After End** | `now >= end_time` | N/A | N/A | Sells or Cancels | `AuctionFinalizedEvent` | Succeeded (CEI execution) |
+
+#### Bid History Eviction & Chronological Retention (Issue #1084)
+
+The marketplace records a bounded on-chain audit trail of bids for each auction via `append_bid_record`.
+
+* **Ring-Buffer Mechanism**: Managed through a persistent FIFO storage queue.
+* **Capacity Constraints**: Configurable globally by the `ProtocolConfig` role via `set_bid_history_cap(cap)` within `[1, 200]` stroop-safe bounds (`DEFAULT_BID_HISTORY_CAP = 50`, commonly `20` in UI configurations). Snapshotted per auction as `auction.bid_history_cap`.
+* **FIFO Eviction Invariant**: When `history.len() >= cap`, the oldest entry at index 0 is dropped, remaining entries are shifted left, and the newly accepted bid is appended at the tail.
+* **Chronological Monotonicity**: Index 0 always contains the oldest retained bid; index `len - 1` contains the newest bid. Relative chronological ordering is strictly preserved with zero index inversion across both `cap-plus-one` and `cap-plus-many` eviction cycles.
+* **Complexity**:
+  * **Time Complexity**: $O(C)$ where $C \le 200$ is the auction's cap. A bounded slice copy in WASM linear memory ensures predictable execution cost well under Soroban CPU limits.
+  * **Space Complexity**: $O(C)$ per auction in persistent storage (`DataKey::AuctionBids(auction_id)`).
+
+#### Reserve Price & Distinguishable Finalization Outcomes (Issue #1086)
+
+Auctions enforce reserve prices at bidding time and differentiate settlement outcomes at finalization:
+
+* **Reserve Enforcement**: The creator sets `reserve_price >= min_increment`. The first bid must satisfy `amount >= reserve_price`.
+  * **Below-Reserve Attempt** (`amount < reserve_price`): Rejected with `MarketplaceError::BidTooLow` (Error #11). The contract state remains untouched (`highest_bid = 0`, `highest_bidder = None`).
+  * **Exact-Reserve Bid** (`amount == reserve_price`): Accepted as the leading bid.
+* **Finalization Outcomes**:
+  * **Winning-Bid Settlement (Reserve Met)**: `highest_bidder` is `Some(winner)`.
+    * Status: Transitions to `AuctionStatus::Finalized`.
+    * Events: Emits `AuctionFinalizedEvent { winner: Some(winner), amount: winning_bid }`, `ProtocolFeeCollectedEvent`, `RoyaltySettlementEvent`, and per-recipient royalty breakdown.
+    * Custody: Escrowed NFT is transferred to `winner`. Winning funds distributed to creator and royalty recipients.
+  * **Reserve Not Met / No-Bid Finalization**: `highest_bidder` is `None`.
+    * Status: Transitions to `AuctionStatus::Cancelled` (distinguishable status).
+    * Events: Emits `AuctionFinalizedEvent { winner: None, amount: 0 }` and `AuctionCancelledEvent { reason: AuctionCancelReason::Owner, escrow_amount: 0 }`.
+    * Custody: Escrowed NFT is safely returned to `creator`. Zero funds moved; no protocol fees collected.
+
+#### Auction Cancellation & Custody Cleanup (Issue #1087)
+
+The marketplace guarantees complete asset and fund cleanup upon cancellation:
+
+* **Creator Cancellation (`cancel_auction`)**:
+  * Authorized only for the auction `creator` on `Active` auctions with **zero bids**.
+  * Transitions status to `AuctionStatus::Cancelled`.
+  * Releases escrowed NFT back to `creator`.
+  * Emits `AuctionCancelledEvent` with `reason: AuctionCancelReason::Owner` and `escrow_amount = 0`.
+* **Admin / Emergency Cancellation (`admin_cancel_auction`)**:
+  * Authorized for `ProtocolConfig` role (`AuctionCancelReason::Admin`) or `EmergencyPause` role (`AuctionCancelReason::Emergency`).
+  * Reentrancy-guarded via temporary storage lock.
+  * **With Active Bids**:
+    * 100% of the highest bidder's escrowed funds are returned atomically (`TokenClient::transfer`).
+    * CEI defense: Marked in storage (`mark_bid_refunded`) prior to transfer to prevent duplicate refunds via `refund_losing_bid`.
+    * Emits `AuctionBidRefundedEvent { reason: "admin_cancel" }`, `AuctionCancelledEvent { escrow_amount: refunded_amount }`, and `AuctionAdminCancelledEvent`.
+    * Escrowed NFT is returned to the `creator` (never to the bidder).
+    * Contract holds zero stranded escrow tokens.
+  * **Without Bids**:
+    * Transitions status to `AuctionStatus::Cancelled`.
+    * Emits `AuctionCancelledEvent` with `escrow_amount = 0` and `AuctionAdminCancelledEvent` with `refunded_amount = 0`.
+    * Escrowed NFT is returned to `creator`.
+* **Post-Cancellation Invariants**:
+  * Cancelled auctions cannot receive new bids (`MarketplaceError::AuctionNotActive` / Error #10).
+  * Cancelled auctions cannot be finalized or re-cancelled (`MarketplaceError::InvalidAuctionState` / Error #45).
 
 ### Offers
 
@@ -123,7 +207,43 @@ All pause checks fail with the single stable `ContractPaused` (23) error
 code, so the frontend can map any pause-related rejection to one actionable
 message regardless of which axis fired.
 
----
+### Per-Function Pause — Entry-Point Map
+
+The table below records the exact function-name Symbol that must be passed to
+`pause_function` / `unpause_function` to target each entry point, the error
+code returned on a blocked call, and whether the call is in the "always
+available" (fund-recovery) set.
+
+| Entry point | Function Symbol (`pause_function` arg) | Blocked by global pause | Blocked by collection pause | Blocked by per-function pause | Error code | Always available? |
+|---|---|---|---|---|---|---|
+| `create_listing` | `"create_listing"` | ✓ | ✓ (matching collection) | ✓ | #23 `ContractPaused` | No |
+| `update_listing` | `"update_listing"` | ✓ | ✓ | ✓ | #23 | No |
+| `update_listing_price` | `"update_listing_price"` | ✓ | ✓ | ✓ | #23 | No |
+| `buy_artwork` | `"buy_artwork"` | ✓ | ✓ | ✓ | #23 | No |
+| `create_auction` | `"create_auction"` | ✓ | ✓ | ✓ | #23 | No |
+| `place_bid` | `"place_bid"` | ✓ | ✓ | ✓ | #23 | No |
+| `make_offer` | `"make_offer"` | ✓ | ✓ | ✓ | #23 | No |
+| `accept_offer` | `"accept_offer"` | ✓ | ✓ | ✓ | #23 | No |
+| `cancel_listing` | — (not pausable) | No | No | No | — | **Yes** |
+| `cancel_listings` | — | No | No | No | — | **Yes** |
+| `cancel_artist_listings` | — | No | No | No | — | **Yes** |
+| `expire_listing` | — | No | No | No | — | **Yes** |
+| `cancel_auction` | — | No | No | No | — | **Yes** |
+| `admin_cancel_auction` | — | No | No | No | — | **Yes** |
+| `finalize_auction` | — | No | No | No | — | **Yes** |
+| `withdraw_offer` | — | No | No | No | — | **Yes** |
+| `reject_offer` | — | No | No | No | — | **Yes** |
+| `reclaim_offer` | — | No | No | No | — | **Yes** |
+
+Notes:
+- "Blocked by collection pause" applies when the listing or auction being acted
+  on belongs to the paused collection. A second, different collection is not
+  affected.
+- All pause checks fire the same `ContractPaused` (#23) error code regardless
+  of which axis triggered, so callers need only handle one error variant.
+- Each cell is backed by a unit test in `settlement_pause_tests.rs`.
+
+
 
 ## Role-Based Authorization (Issue #267)
 
@@ -321,6 +441,9 @@ All settlement (`buy_artwork`, `accept_offer`, `finalize_auction`) routes throug
 | Small price | `amount=3`, `fee_bps=250` (2.5%), 1 recipient at 10 000 bps, no royalty | `fee = floor(3*250/10000) = 0`; recipient (last) gets `3 - 0 = 3`. Total = `3`. |
 | High basis points | `amount=1_000_000`, `royalty_bps=1_000` (10%), `fee_bps=500` (5%), 1 recipient at 9 500 bps | `royalty = 100_000`; `remaining = 900_000`; `fee = 45_000`; `remaining = 855_000`; recipient (last) gets `855_000`. Total = `100_000+45_000+855_000 = 1_000_000`. |
 | Multiple recipients | `amount=100`, `fee_bps=0`, no royalty, 3 recipients at 3 334 / 3 333 / 3 333 bps | Recipient 0 = `33`, recipient 1 = `33`, recipient 2 (last) = `100-33-33 = 34` (absorbs remainder). Total = `100`. |
+
+> For comprehensive worked examples, multi-recipient split fixtures (0, 1, and many recipients), and offer precision fixture notes (dust, exact, and overflow-risk amounts), see [MATH.md](MATH.md).
+> For the complete Offer Lifecycle State Matrix with allowed transitions and emitted events, see [EVENTS.md §5](EVENTS.md#5-offer-lifecycle-state-matrix--event-flow--issue-1088).
 
 ### Overflow and validity guarantees
 

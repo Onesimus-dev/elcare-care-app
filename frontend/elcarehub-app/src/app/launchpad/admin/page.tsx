@@ -9,6 +9,7 @@ import { useWallet } from "@/hooks/useWallet";
 import { useLaunchpadAdminCheck, useLaunchpadAdminStats, useLaunchpadAdminActions } from "@/hooks/useLaunchpadAdmin";
 import { useLaunchpadCollections } from "@/hooks/useLaunchpad";
 import { useAdminSession } from "@/hooks/useAdminSession";
+import { t } from "@/lib/i18n";
 import { AdminConfirmationModal } from "@/components/AdminConfirmationModal";
 import {
   Shield,
@@ -55,41 +56,60 @@ export default function LaunchpadAdminPage() {
   const [confirmConfig, setConfirmConfig] = useState<{
     isOpen: boolean;
     title: string;
+    affectedResource?: string;
     actionDescription: string;
     consequences: string[];
+    confirmText?: string;
+    cancelText?: string;
+    walletStatusNote?: string | null;
     onConfirm: () => void;
     variant: "danger" | "warning" | "info";
   }>({
     isOpen: false,
     title: "",
+    affectedResource: undefined,
     actionDescription: "",
     consequences: [],
+    confirmText: "Confirm Action",
+    cancelText: "Cancel",
+    walletStatusNote: null,
     onConfirm: () => { },
     variant: "danger"
   });
 
   const handleTransferAdmin = async () => {
     if (!newAdminAddress.trim()) return;
+    const candidate = newAdminAddress.trim();
 
     setConfirmConfig({
       isOpen: true,
-      title: "Transfer Admin Rights",
-      actionDescription: `Transferring administrative control to ${newAdminAddress}.`,
+      title: "Transfer Launchpad Admin Rights",
+      affectedResource: `Launchpad Admin Role → ${candidate}`,
+      actionDescription: `Submit an on-chain transaction transferring launchpad administrative control to ${candidate}.`,
       consequences: [
-        "You will lose all administrative permissions immediately.",
-        "The new admin will have full control over launchpad settings.",
-        "This action is irreversible unless the new admin transfers it back.",
-        "Requires a blockchain transaction and signature."
+        "Once confirmed on the Stellar ledger, you will lose all launchpad administrative permissions immediately.",
+        "The new admin will gain full control over launchpad fees, WASM hashes, and upgrades.",
+        "This action cannot be reversed unless the new admin transfers control back.",
+        "Closing the wallet prompt leaves your current admin rights unchanged and keeps this confirmation open."
       ],
+      confirmText: "Transfer Admin Rights",
+      cancelText: "Keep Current Admin",
+      walletStatusNote: null,
       variant: "danger",
       onConfirm: async () => {
-        const success = await transferAdmin(newAdminAddress.trim());
+        setConfirmConfig(prev => ({ ...prev, walletStatusNote: null }));
+        const success = await transferAdmin(candidate);
         if (success) {
           setIsEditingAdmin(false);
           setNewAdminAddress("");
-          setConfirmConfig(prev => ({ ...prev, isOpen: false }));
+          setConfirmConfig(prev => ({ ...prev, isOpen: false, walletStatusNote: null }));
           // Refresh admin check
           window.location.reload();
+        } else {
+          setConfirmConfig(prev => ({
+            ...prev,
+            walletStatusNote: "Wallet prompt was closed or the transaction did not confirm. Launchpad admin rights have not changed on-chain."
+          }));
         }
       }
     });
@@ -99,26 +119,37 @@ export default function LaunchpadAdminPage() {
     if (!newFeeReceiver.trim() || !newFeeBps.trim()) return;
     const feeBps = parseInt(newFeeBps.trim());
     if (isNaN(feeBps) || feeBps < 0 || feeBps > 10000) return; // Max 100%
+    const receiver = newFeeReceiver.trim();
 
     setConfirmConfig({
       isOpen: true,
       title: "Update Platform Fee",
-      actionDescription: `Updating platform fee to ${feeBps / 100}% and setting receiver to ${newFeeReceiver}.`,
+      affectedResource: `Launchpad Fee: ${feeBps} bps (${feeBps / 100}%) → ${receiver}`,
+      actionDescription: `Submit a platform fee update to ${feeBps / 100}% with receiver ${receiver}.`,
       consequences: [
-        "All future collection deployments will use this new fee structure.",
-        "Existing collections are not affected.",
-        "Fees will be sent to the specified receiver address.",
-        "Ensure the receiver address is correct to avoid loss of funds."
+        "Once confirmed on the Stellar ledger, all future collection deployments will use this fee structure.",
+        "Existing deployed collections are not affected.",
+        "Fees will be routed to the specified receiver address—verify it carefully to avoid misdirected funds.",
+        "Closing the wallet prompt leaves the current fee unchanged."
       ],
+      confirmText: "Update Platform Fee",
+      cancelText: "Keep Current Fee",
+      walletStatusNote: null,
       variant: "warning",
       onConfirm: async () => {
-        const success = await updateFee(newFeeReceiver.trim(), feeBps);
+        setConfirmConfig(prev => ({ ...prev, walletStatusNote: null }));
+        const success = await updateFee(receiver, feeBps);
         if (success) {
           setIsEditingFee(false);
           setNewFeeReceiver("");
           setNewFeeBps("");
-          setConfirmConfig(prev => ({ ...prev, isOpen: false }));
+          setConfirmConfig(prev => ({ ...prev, isOpen: false, walletStatusNote: null }));
           refreshStats();
+        } else {
+          setConfirmConfig(prev => ({
+            ...prev,
+            walletStatusNote: "Wallet prompt was closed or the transaction did not confirm. Platform fee is unchanged on-chain."
+          }));
         }
       }
     });
@@ -126,25 +157,34 @@ export default function LaunchpadAdminPage() {
 
   const handleUpdateWasm = async () => {
     if (!wasmHashInput.trim()) return;
+    const hash = wasmHashInput.trim();
     setConfirmConfig({
       isOpen: true,
       title: "Update Collection WASM",
-      actionDescription: `Updating the ${wasmKind} contract WASM to ${wasmHashInput.trim()}.`,
+      affectedResource: `${wasmKind} WASM Hash: ${hash}`,
+      actionDescription: `Submit an update setting the ${wasmKind} contract WASM hash to ${hash}.`,
       consequences: [
-        "Future deployments of this collection kind will use the new executable.",
-        "Existing deployed collections remain unchanged until you upgrade them.",
-        "Double-check the hash before submitting the transaction."
+        "Once confirmed on the Stellar ledger, future deployments of this collection kind will use the new executable.",
+        "Existing deployed collections remain unchanged until explicitly upgraded.",
+        "Double-check the WASM hash before signing—an invalid hash can break new deployments."
       ],
+      confirmText: "Update WASM Hash",
+      cancelText: "Keep Current WASM",
+      walletStatusNote: null,
       variant: "warning",
       onConfirm: async () => {
-        const success = await updateWasm(wasmKind, wasmHashInput.trim());
+        setConfirmConfig(prev => ({ ...prev, walletStatusNote: null }));
+        const success = await updateWasm(wasmKind, hash);
         if (success) {
           setWasmStatus(`Updated ${wasmKind} WASM successfully.`);
           setWasmHashInput("");
-          setConfirmConfig(prev => ({ ...prev, isOpen: false }));
+          setConfirmConfig(prev => ({ ...prev, isOpen: false, walletStatusNote: null }));
         } else {
           setWasmStatus(actionError ?? "Unable to update WASM.");
-          setConfirmConfig(prev => ({ ...prev, isOpen: false }));
+          setConfirmConfig(prev => ({
+            ...prev,
+            walletStatusNote: "Wallet prompt was closed or the transaction did not confirm. WASM hash is unchanged on-chain."
+          }));
         }
       }
     });
@@ -152,24 +192,34 @@ export default function LaunchpadAdminPage() {
 
   const handleUpgradeCollection = async () => {
     if (!collectionAddressInput.trim()) return;
+    const addr = collectionAddressInput.trim();
     setConfirmConfig({
       isOpen: true,
-      title: "Upgrade Collection",
-      actionDescription: `Upgrading collection ${collectionAddressInput.trim()} to the current launchpad WASM.`,
+      title: "Upgrade Collection Contract",
+      affectedResource: `Collection ${addr}`,
+      actionDescription: `Submit an upgrade for collection ${addr} to the active launchpad WASM.`,
       consequences: [
-        "This operation re-points the deployed collection contract to the active WASM for its kind.",
-        "Only proceed if the collection address is correct."
+        "Once confirmed on the Stellar ledger, this deployed collection contract re-points to the active WASM for its kind.",
+        "Contract code upgrades are irreversible without a subsequent upgrade transaction.",
+        "Closing the wallet prompt leaves the collection contract unchanged."
       ],
+      confirmText: "Upgrade Collection",
+      cancelText: "Cancel Upgrade",
+      walletStatusNote: null,
       variant: "warning",
       onConfirm: async () => {
-        const success = await upgradeCollectionForAddress(collectionAddressInput.trim());
+        setConfirmConfig(prev => ({ ...prev, walletStatusNote: null }));
+        const success = await upgradeCollectionForAddress(addr);
         if (success) {
-          setWasmStatus(`Upgraded ${collectionAddressInput.trim()} successfully.`);
+          setWasmStatus(`Upgraded ${addr} successfully.`);
           setCollectionAddressInput("");
-          setConfirmConfig(prev => ({ ...prev, isOpen: false }));
+          setConfirmConfig(prev => ({ ...prev, isOpen: false, walletStatusNote: null }));
         } else {
           setWasmStatus(actionError ?? "Unable to upgrade collection.");
-          setConfirmConfig(prev => ({ ...prev, isOpen: false }));
+          setConfirmConfig(prev => ({
+            ...prev,
+            walletStatusNote: "Wallet prompt was closed or the transaction did not confirm. Collection contract was not upgraded on-chain."
+          }));
         }
       }
     });
@@ -554,6 +604,17 @@ export default function LaunchpadAdminPage() {
           </div>
         </div>
 
+        {/* Pending action status */}
+        {isProcessing && (
+          <div
+            role="status"
+            className="mt-6 flex items-center gap-3 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3"
+          >
+            <Loader2 size={18} className="animate-spin text-brand-600" aria-hidden="true" />
+            <p className="text-sm font-medium text-brand-800">{t("launchpad_admin_pending")}</p>
+          </div>
+        )}
+
         {/* Error Display */}
         {actionError && (
           <div className="mt-6 bg-red-50 border border-red-200 rounded-xl p-4">
@@ -603,12 +664,16 @@ export default function LaunchpadAdminPage() {
 
       <AdminConfirmationModal
         isOpen={confirmConfig.isOpen}
-        onClose={() => setConfirmConfig(prev => ({ ...prev, isOpen: false }))}
+        onClose={() => setConfirmConfig(prev => ({ ...prev, isOpen: false, walletStatusNote: null }))}
         onConfirm={confirmConfig.onConfirm}
         title={confirmConfig.title}
+        affectedResource={confirmConfig.affectedResource}
         actionDescription={confirmConfig.actionDescription}
         consequences={confirmConfig.consequences}
-        variant={confirmConfig.variant}
+        confirmText={confirmConfig.confirmText}
+        cancelText={confirmConfig.cancelText}
+        confirmVariant={confirmConfig.variant}
+        walletStatusNote={confirmConfig.walletStatusNote}
         isProcessing={isProcessing}
       />
     </div>

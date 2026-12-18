@@ -4,7 +4,7 @@
 
 "use client";
 
-import { useState, useEffect, useId, useMemo } from "react";
+import { useState, useEffect, useId, useMemo, useRef } from "react";
 import { Auction } from "@/lib/contract";
 import { useWalletContext } from "@/context/WalletContext";
 import { usePlaceBid } from "@/hooks/usePlaceBid";
@@ -12,13 +12,15 @@ import { useFinalizeAuction, useMinBidIncrement } from "@/hooks/useAuctions";
 import { useServerClock } from "@/hooks/useServerClock";
 import { GuardButton } from "@/components/WalletGuard";
 import { TxErrorPanel } from "@/components/TxErrorPanel";
-import { useTxLifecycle, txStateLabel, isTxActive } from "@/hooks/useTxLifecycle";
+import { useTxLifecycle, txStatusMessage, isTxActive } from "@/hooks/useTxLifecycle";
+import { t } from "@/lib/i18n";
 import { getTokenConfigByAddress, getNativeTokenConfig } from "@/config/tokens";
 import { config } from "@/lib/config";
 import {
   calculateMinimumNextBid,
   validateAmountInput,
   baseToDisplay,
+  formatAmount,
 } from "@/lib/amount";
 import Link from "next/link";
 import {
@@ -48,15 +50,38 @@ function truncateAddress(addr: string): string {
 }
 
 function useCountdown(endTime: number, serverOffsetMs: number) {
-  const [now, setNow] = useState(() =>
-    Math.floor((Date.now() + serverOffsetMs) / 1000)
-  );
+  const computeNow = () => Math.floor((Date.now() + serverOffsetMs) / 1000);
+  const [now, setNow] = useState(computeNow);
 
   useEffect(() => {
-    const updateNow = () => setNow(Math.floor((Date.now() + serverOffsetMs) / 1000));
+    const updateNow = () => setNow(computeNow());
     updateNow();
     const interval = setInterval(updateNow, 1000);
-    return () => clearInterval(interval);
+
+    // Recompute immediately when the tab becomes visible again so the
+    // countdown is accurate after suspension (timers are throttled/paused
+    // in background tabs).
+    const handleVisibility = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        updateNow();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibility);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", updateNow);
+    }
+
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibility);
+      }
+      if (typeof window !== "undefined") {
+        window.removeEventListener("focus", updateNow);
+      }
+    };
   }, [serverOffsetMs]);
 
   const remaining = Math.max(0, endTime - now);
@@ -87,10 +112,39 @@ export function BiddingPanel({
     action: "Bid",
   });
 
-  const { days, hours, minutes, seconds, isExpired } = useCountdown(
+  const { days, hours, minutes, seconds, remaining, isExpired } = useCountdown(
     auction.end_time,
     serverClock.offsetMs
   );
+
+  // Announce only meaningful countdown thresholds (final minute, ending, ended)
+  // once each — never every tick — to avoid live-region spam for screen readers.
+  const [countdownAnnouncement, setCountdownAnnouncement] = useState("");
+  const lastAnnouncedStageRef = useRef<"none" | "finalMinute" | "ending" | "ended">("none");
+
+  useEffect(() => {
+    if (!isAuctionActive) return;
+
+    let stage: "none" | "finalMinute" | "ending" | "ended" = "none";
+    let message = "";
+
+    if (isExpired) {
+      stage = "ended";
+      message = "Auction has ended. Bidding is closed.";
+    } else if (remaining <= 10) {
+      stage = "ending";
+      message = "Auction is ending in less than 10 seconds.";
+    } else if (remaining <= 60) {
+      stage = "finalMinute";
+      message = "Auction is ending in less than one minute.";
+    }
+
+    const order = { none: 0, finalMinute: 1, ending: 2, ended: 3 } as const;
+    if (stage !== "none" && order[stage] > order[lastAnnouncedStageRef.current]) {
+      lastAnnouncedStageRef.current = stage;
+      setCountdownAnnouncement(message);
+    }
+  }, [isAuctionActive, isExpired, remaining]);
 
   const [bidAmount, setBidAmount] = useState("");
   const [hasEditedBidAmount, setHasEditedBidAmount] = useState(false);
@@ -239,7 +293,7 @@ export function BiddingPanel({
           <Trophy size={16} />
           <span className="text-3xl font-bold">
             {auction.highest_bid > 0n
-              ? `${baseToDisplay(auction.highest_bid, bidToken)} ${bidToken.symbol}`
+              ? formatAmount(auction.highest_bid, bidToken)
               : "No bids yet"}
           </span>
         </div>
@@ -259,7 +313,7 @@ export function BiddingPanel({
         <div className="flex items-center justify-between">
           <span>Reserve price:</span>
           <span className="font-semibold text-gray-700">
-            {baseToDisplay(auction.reserve_price, bidToken)} {bidToken.symbol}
+            {formatAmount(auction.reserve_price, bidToken)}
           </span>
         </div>
         {isAuctionActive && (
@@ -269,23 +323,28 @@ export function BiddingPanel({
           >
             <span>Minimum next bid:</span>
             <span className="font-semibold">
-              {minimumNextBidDisplay} {bidToken.symbol}
+              {formatAmount(minimumNextBidBase, bidToken)}
             </span>
           </div>
         )}
       </div>
 
       {isAuctionActive && isExpired && (
-        <p role="status" className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-600">
+        <p className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-600">
           Bidding is closed because this auction has ended.
         </p>
       )}
+
+      {/* Dedicated sr-only region: announces only threshold transitions once */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {countdownAnnouncement}
+      </div>
 
       {/* Bid success */}
       {bidSuccess && (
         <div role="status" className="flex items-center gap-2 rounded-lg bg-green-100 px-3 py-2 text-sm font-medium text-green-700">
           <CheckCircle size={16} aria-hidden="true" />
-          Bid placed successfully!
+          {t("bid_success_status")}
         </div>
       )}
 
@@ -293,7 +352,7 @@ export function BiddingPanel({
       {isActive && (
         <div role="status" className="flex items-center gap-2 rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-700">
           <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-          {txStateLabel(txState.state)}
+          {txStatusMessage(txState)}
         </div>
       )}
 
@@ -310,7 +369,7 @@ export function BiddingPanel({
       {/* sr-only live region for assistive technologies */}
       {isActive && (
         <div role="status" className="sr-only">
-          {txStateLabel(txState.state)}
+          {txStatusMessage(txState)}
         </div>
       )}
 
@@ -336,6 +395,7 @@ export function BiddingPanel({
                 placeholder={`Min ${minimumNextBidDisplay} ${bidToken.symbol}`}
                 aria-invalid={!!bidValidation}
                 aria-describedby={bidValidation ? bidErrorId : undefined}
+                data-testid="bid-amount-input"
                 className="w-full rounded-lg border border-gray-200 px-3 py-2.5 pr-14 text-sm focus:border-brand-500 focus:outline-none aria-[invalid=true]:border-red-400"
               />
               <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm font-medium text-gray-400">
@@ -343,7 +403,12 @@ export function BiddingPanel({
               </span>
             </div>
             {bidValidation && (
-              <p id={bidErrorId} role="alert" className="mt-1 flex items-center gap-1 text-xs text-red-500">
+              <p
+                id={bidErrorId}
+                role="alert"
+                data-testid="bid-validation-error"
+                className="mt-1 flex items-center gap-1 text-xs text-red-500"
+              >
                 <AlertCircle size={12} aria-hidden="true" />
                 {bidValidation}
               </p>
@@ -354,6 +419,7 @@ export function BiddingPanel({
             onAction={handleBid}
             disabled={isBidding || !bidAmount || !!bidValidation}
             actionName="To place a bid"
+            data-testid="place-bid-button"
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-500 py-3.5 font-bold text-white shadow-xl shadow-brand-500/20 hover:bg-brand-600 transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
           >
             {isBidding ? (
@@ -420,7 +486,7 @@ export function BiddingPanel({
           <span className="font-mono font-semibold">
             {truncateAddress(auction.highest_bidder)}
           </span>{" "}
-          for {baseToDisplay(auction.highest_bid, bidToken)} {bidToken.symbol}
+          for {formatAmount(auction.highest_bid, bidToken)}
         </div>
       )}
 

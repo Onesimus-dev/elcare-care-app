@@ -32,6 +32,40 @@
  *     → invalidateCollection(address) + invalidateConfig()
  *   ROYALTY_SETTLEMENT / ROYALTY_PAID
  *     → invalidateWalletActivity(recipient) (called per recipient)
+ *
+ * # Cache invalidation incident checklist (Issue #1218)
+ *
+ * Stale-while-reorg events can surface incorrect marketplace state. Before
+ * performing any broad invalidation, operators MUST follow the stale-cache
+ * diagnostic runbook (see `docs/runbooks/stale-cache-diagnostic.md`) and the
+ * cache invalidation tests (`indexer/src/__tests__/cache-invalidation.test.ts`).
+ *
+ * ## Signals
+ *   - `cache_invalidations_total` / `cache_invalidation_failures_total` spikes
+ *   - `cache.invalidation_failed` warnings in the indexer log
+ *   - Marketplace reads disagree with on-chain state after a reorg
+ *
+ * ## Distinguishing the failure class
+ *   - Stale cache: Redis holds an old value while the database is correct.
+ *     Confirmed by reading the DB row directly and comparing to the cached key.
+ *   - Stale database projection: Redis and the DB agree but both are behind
+ *     chain state (poller missed or mis-ordered an event).
+ *   - RPC delay: the node has not yet returned the reorged block; re-query the
+ *     RPC after a short backoff before invalidating anything.
+ *
+ * ## Evidence-preserving verification (before broad invalidation)
+ *   1. Capture the affected Redis keys and their TTLs (`SCAN` + `GET`).
+ *   2. Capture the corresponding database rows for the same IDs/wallets.
+ *   3. Capture the on-chain state via RPC for the same IDs.
+ *   4. Record all three snapshots in the incident ticket before deleting keys.
+ *
+ * ## Resynchronization sequence
+ *   1. Confirm the failure class using the verification step above.
+ *   2. Apply the narrowest domain helper for the affected resource.
+ *   3. Only if the affected wallet set is unknown, call
+ *      `invalidateAllActivity()` (over-invalidation is safe).
+ *   4. Re-run the poller/backfill for the affected block range.
+ *   5. Re-verify Redis, DB, and RPC snapshots agree.
  */
 
 import redis, { invalidateKey, invalidatePattern } from './redis.js';
@@ -43,6 +77,20 @@ import {
 
 // ── Key registry ──────────────────────────────────────────────────────────────
 // Keep this in one place so every producer and consumer agrees on key shape.
+//
+// Redis key patterns produced by this registry (see Issue #1218 checklist):
+//   cache:<kind>:<id>*                       — per-resource entries
+//   cache:<kind>:*                           — all entries for a resource kind
+//   cache:activity:wallet:<wallet>*          — wallet-scoped activity
+//   cache:collection:collection:<address>*   — collection-scoped entries
+//   cache:/listings*, cache:/auctions*       — list pages
+//   cache:/offers*, cache:/collections*      — list pages
+//   cache:/activity*, cache:/wallets/*/activity*
+//   cache:/stats*, cache:stats*              — aggregate stats
+//   cache:config:*, cache:/config/*          — configuration
+//
+// Invalidation scope: helpers invalidate a superset of affected keys.
+// Under-invalidation is unsafe; over-invalidation is acceptable.
 
 export type ResourceKind =
   | 'listing'
@@ -166,6 +214,9 @@ export async function invalidateConfig(): Promise<void> {
  * Invalidate ALL activity cache keys.
  * Used after a reorg or mass confirmation promotion where the affected wallet
  * set is unknown.  Over-invalidation is safe; under-invalidation is not.
+ *
+ * This is a broad invalidation: per the Issue #1218 checklist, capture
+ * evidence-preserving Redis/DB/RPC snapshots before calling it.
  */
 export async function invalidateAllActivity(): Promise<void> {
   await applyInvalidation({
@@ -239,6 +290,9 @@ export async function invalidateAuctionRelated(
 /**
  * Invalidate offer + the parent listing.
  * Called on any offer state transition (made, accepted, rejected, withdrawn, reclaimed).
+ *
+ * Resynchronization note: after a reorg affecting offers, re-run the poller for
+ * the affected block range and re-verify Redis/DB/RPC snapshots agree.
  */
 export async function invalidateOfferRelated(
   offerId: string,

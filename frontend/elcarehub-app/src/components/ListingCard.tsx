@@ -7,19 +7,20 @@
 import { useState, useEffect, useCallback } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Listing, stroopsToXlm } from "@/lib/contract";
-import { getTokenConfigByAddress, DEFAULT_TOKEN, baseUnitsToDisplay } from "@/config/tokens";
+import { Listing } from "@/lib/contract";
+import { getTokenConfigByAddress, DEFAULT_TOKEN } from "@/config/tokens";
+import { formatAmount } from "@/lib/amount";
 import { buildExpectedBuyArtworkIntent } from "@/lib/tx-intent";
-import { ArtworkMetadata, fetchMetadata, getGatewayUrls } from "@/lib/ipfs";
+import { ArtworkMetadata, fetchMetadata } from "@/lib/ipfs";
 import { useWalletContext } from "@/context/WalletContext";
 import { useBuyArtwork } from "@/hooks/useMarketplace";
 import {
   ShoppingCart, User, Calendar, Tag, ShieldAlert, Clock, Hourglass,
-  RefreshCw, WifiOff,
 } from "lucide-react";
 import { GuardButton } from "./WalletGuard";
 import posthog from "posthog-js";
 import { CheckoutModal } from "./CheckoutModal";
+import { t } from "@/lib/i18n";
 
 interface ListingCardProps {
   listing: Listing;
@@ -35,15 +36,19 @@ const STATUS_BADGE: Record<string, string> = {
 /** How many times a listing card will attempt to reload stale/failed metadata before giving up. */
 const MAX_METADATA_RETRIES = 2;
 
+/** How long (ms) an image may stay pending before the card shows a fallback. */
+const IMAGE_LOAD_TIMEOUT_MS = 10_000;
+
 export function ListingCard({ listing, onPurchased }: ListingCardProps) {
   const { publicKey, status } = useWalletContext();
   const { buy, isBuying, error: buyError } = useBuyArtwork(publicKey);
 
   const [metadata, setMetadata] = useState<ArtworkMetadata | null>(null);
-  const [gatewayIndex, setGatewayIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [metadataError, setMetadataError] = useState(false);
   const [metadataRetries, setMetadataRetries] = useState(0);
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const [imageTimedOut, setImageTimedOut] = useState(false);
   const [showCheckout, setShowCheckout] = useState(false);
   const [purchaseSuccess, setPurchaseSuccess] = useState(false);
 
@@ -76,25 +81,31 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
     setGatewayIndex(0);
   }, [metadata?.image]);
 
+  // Reset image load state whenever the candidate URL changes.
+  useEffect(() => {
+    setImageLoaded(false);
+    setImageTimedOut(false);
+  }, [currentImageUrl]);
+
+  // Deterministic timeout: if the image never fires load/error, fall back.
+  useEffect(() => {
+    if (!currentImageUrl || imageLoaded || imageTimedOut) return;
+    const id = setTimeout(() => setImageTimedOut(true), IMAGE_LOAD_TIMEOUT_MS);
+    return () => clearTimeout(id);
+  }, [currentImageUrl, imageLoaded, imageTimedOut]);
+
   const handleRetry = () => {
     if (metadataRetries >= MAX_METADATA_RETRIES) return;
     setMetadataRetries((n) => n + 1);
-    setGatewayIndex(0);
     void loadMetadata();
   };
-
-  const imageUrls: string[] | null = metadata?.image
-    ? getGatewayUrls(metadata.image)
-    : null;
-
-  const currentImageUrl = imageUrls?.[gatewayIndex] ?? null;
-  const allGatewaysExhausted = imageUrls !== null && gatewayIndex >= imageUrls.length;
 
   const isOwn = publicKey === listing.artist;
   const isExpired =
     listing.status === "Cancelled" &&
     !!listing.expires_at &&
     listing.expires_at < Date.now() / 1000;
+  const hasRetriesRemaining = metadataRetries < MAX_METADATA_RETRIES;
 
   // Countdown for active listings with an expiry deadline
   const [countdown, setCountdown] = useState<string | null>(null);
@@ -154,7 +165,7 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
           role="status"
           className="sr-only"
         >
-          Purchase successful
+          {t("purchase_success_status")}
         </p>
       )}
       <div
@@ -165,7 +176,7 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
       <Link
         href={`/listings/${listing.listing_id}`}
         aria-label={`View artwork: ${metadata?.title ?? `Artwork #${listing.listing_id}`}`}
-        className="block focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-inset"
+        className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white"
       >
         <div className="relative aspect-square overflow-hidden bg-brand-50">
           {isLoading ? (
@@ -189,7 +200,7 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
               <button
                 type="button"
                 onClick={(e) => { e.preventDefault(); handleRetry(); }}
-                className="flex items-center gap-1.5 rounded-lg bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-600 hover:bg-brand-100 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-1 transition-colors"
+                className="flex items-center gap-1.5 rounded-lg bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-600 hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-1 transition-colors"
                 data-testid="artwork-retry-btn"
                 aria-label={`Retry loading artwork: ${metadata?.title ?? `Artwork #${listing.listing_id}`}`}
               >
@@ -197,7 +208,7 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
                 Retry
               </button>
             </div>
-          ) : currentImageUrl && !allGatewaysExhausted ? (
+          ) : currentImageUrl && !allGatewaysExhausted && !imageTimedOut ? (
             <Image
               key={currentImageUrl}
               src={currentImageUrl}
@@ -208,6 +219,7 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
               }
               fill
               className="object-cover transition-transform duration-300 group-hover:scale-105"
+              onLoad={() => setImageLoaded(true)}
               onError={() => setGatewayIndex((i) => i + 1)}
               unoptimized
             />
@@ -217,9 +229,12 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
               className="flex h-full w-full flex-col items-center justify-center bg-gray-50 text-gray-400"
               aria-label="Artwork missing"
               data-testid="artwork-missing"
+              data-fallback-reason={imageTimedOut ? "timeout" : "missing"}
             >
               <span className="text-4xl mb-2">🖼️</span>
-              <span className="text-xs font-medium uppercase tracking-wider">No Artwork</span>
+              <span className="text-xs font-medium uppercase tracking-wider">
+                {imageTimedOut ? "Artwork timed out" : "No Artwork"}
+              </span>
             </div>
           )}
 
@@ -243,6 +258,8 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
 
           {/* Status badge */}
           <span
+            data-testid="listing-status-badge"
+            data-status={isExpired ? "Expired" : listing.status}
             className={`absolute right-3 top-3 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
               isExpired
                 ? "bg-orange-100 text-orange-600"
@@ -266,7 +283,7 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
       <div className="flex flex-1 flex-col p-4">
         <Link
           href={`/listings/${listing.listing_id}`}
-          className="rounded focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2"
+          className="rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white"
         >
           <h3 className="truncate text-base font-semibold text-gray-900 hover:text-brand-600 transition-colors">
             {metadata?.title ?? `Artwork #${listing.listing_id}`}
@@ -311,9 +328,8 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
           {(() => {
             const tokenConfig = listing.token ? getTokenConfigByAddress(listing.token) : undefined;
             const decimals = tokenConfig?.decimals ?? 7;
-            const formattedAmount = baseUnitsToDisplay(listing.price, decimals);
             const tokenSymbol = tokenConfig?.symbol ?? (listing.currency || (listing.token ? "UNKNOWN" : DEFAULT_TOKEN.symbol));
-            const displayStr = `${formattedAmount} ${tokenSymbol}`;
+            const displayStr = formatAmount(listing.price, { symbol: tokenSymbol, decimals });
 
             return (
               <div className="flex items-center gap-1.5 text-brand-600">
@@ -338,12 +354,13 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
           {listing.status === "Active" && (
             <GuardButton
               data-testid="buy-now-button"
+              data-action="purchase"
               onAction={() => setShowCheckout(true)}
               disabled={isBuying || isOwn}
               actionName="To purchase this artwork"
               aria-label={`Buy now: ${metadata?.title ?? `Artwork #${listing.listing_id}`}`}
               title={isOwn ? "You cannot buy your own listing" : undefined}
-              className="flex items-center gap-1.5 rounded-lg bg-brand-500 px-4 py-2 text-sm font-bold text-white hover:bg-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 transition-all shadow-md shadow-brand-500/20 active:scale-95"
+              className="flex items-center gap-1.5 rounded-lg bg-brand-500 px-4 py-2 text-sm font-bold text-white hover:bg-brand-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white disabled:cursor-not-allowed disabled:opacity-50 transition-all shadow-md shadow-brand-500/20 active:scale-95"
             >
               <ShoppingCart size={14} />
               {isBuying ? "Buying…" : isOwn ? "Yours" : "Buy Now"}

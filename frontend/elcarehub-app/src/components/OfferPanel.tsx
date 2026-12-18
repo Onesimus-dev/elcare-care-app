@@ -32,8 +32,9 @@ import {
   Ban,
 } from "lucide-react";
 import { clsx } from "clsx";
-import { Offer, stroopsToXlm, deriveOfferUIStatus } from "@/lib/contract";
+import { Offer, deriveOfferUIStatus } from "@/lib/contract";
 import { SUPPORTED_TOKENS, TokenConfig } from "@/config/tokens";
+import { formatTokenAmount } from "@/lib/amount";
 import {
   OfferStatusBadge,
   getOfferStatusBadgeClass,
@@ -43,8 +44,9 @@ import { useAcceptOffer, useRejectOffer } from "@/hooks/useOffers";
 import { useModalA11y } from "@/hooks/useModalA11y";
 import { StatusAnnouncer } from "@/components/a11y/StatusAnnouncer";
 import { TxErrorPanel } from "@/components/TxErrorPanel";
-import { useTxLifecycle, txStateLabel } from "@/hooks/useTxLifecycle";
+import { useTxLifecycle, txStatusMessage } from "@/hooks/useTxLifecycle";
 import { config } from "@/lib/config";
+import { t } from "@/lib/i18n";
 import Link from "next/link";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -54,8 +56,18 @@ function shortAddr(addr: string): string {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 }
 
+function getTokenConfig(address: string): TokenConfig | undefined {
+  return SUPPORTED_TOKENS.find((t) => t.address === address);
+}
+
 function getTokenSymbol(address: string): string {
-  return SUPPORTED_TOKENS.find((t) => t.address === address)?.symbol ?? "Tokens";
+  return getTokenConfig(address)?.symbol ?? "Tokens";
+}
+
+function formatOfferAmount(amount: bigint, tokenAddress: string): string {
+  return formatTokenAmount(amount, getTokenConfig(tokenAddress), {
+    showSymbol: false,
+  });
 }
 
 /** Format seconds remaining until expiry. Returns null when expired. */
@@ -102,9 +114,9 @@ function MakeOfferModal({
   const amountErrorId = `${titleId}-amount-error`;
 
   const statusMessage = isSubmitting
-    ? "Placing your offer. Please check your wallet for a signature request."
+    ? t("offer_pending_status")
     : success
-    ? "Offer placed successfully."
+    ? t("offer_success_status")
     : localError || error
     ? `Error: ${localError || error}`
     : "";
@@ -307,7 +319,7 @@ function MakeOfferModal({
               data-testid="offer-modal-success"
             >
               <CheckCircle size={14} aria-hidden="true" />
-              Offer placed successfully!
+              {t("offer_success_status")}
             </div>
           )}
 
@@ -321,12 +333,12 @@ function MakeOfferModal({
             {isSubmitting ? (
               <>
                 <Loader2 size={16} className="animate-spin" />
-                Placing offer…
+                {t("offer_pending_button")}
               </>
             ) : success ? (
               <>
                 <CheckCircle size={16} />
-                Offer placed!
+                {t("offer_placed_button")}
               </>
             ) : (
               <>
@@ -404,7 +416,7 @@ function OwnerOfferList({
           className="flex items-center gap-2 rounded-xl border border-brand-500/20 bg-brand-500/10 px-4 py-3 text-xs text-brand-400"
         >
           <Loader2 size={13} className="animate-spin" aria-hidden="true" />
-          {txStateLabel(offerTxState.state)}
+          {txStatusMessage(offerTxState)}
         </div>
       )}
 
@@ -484,7 +496,7 @@ function OwnerOfferList({
                         Amount
                       </p>
                       <span className="font-display font-bold text-white">
-                        {stroopsToXlm(offer.amount)}{" "}
+                        {formatOfferAmount(offer.amount, offer.token)}{" "}
                         <span className="text-brand-400 text-xs">
                           {getTokenSymbol(offer.token)}
                         </span>
@@ -605,7 +617,7 @@ function OwnerOfferList({
                           {shortAddr(offer.offerer)}
                         </p>
                         <span className="font-bold text-sm text-white/50">
-                          {stroopsToXlm(offer.amount)}{" "}
+                          {formatOfferAmount(offer.amount, offer.token)}{" "}
                           <span className="text-[10px] text-white/30">
                             {getTokenSymbol(offer.token)}
                           </span>
@@ -787,7 +799,7 @@ export function OfferPanel({
                       </span>
                     )}
                     <span className="font-bold text-sm text-brand-400">
-                      {stroopsToXlm(offer.amount)}{" "}
+                      {formatOfferAmount(offer.amount, offer.token)}{" "}
                       <span className="text-[10px] text-brand-300/60">
                         {getTokenSymbol(offer.token)}
                       </span>

@@ -28,9 +28,9 @@ export const ListingSchema = registry.register(
     price:           z.string().openapi({ example: '100000000', description: 'RAW on-chain price in the token\'s base units (i128, unscaled — e.g. stroops for a 7-decimal token). The contract never scales this value; see `priceDecimal` for the human-readable form.' }),
     priceDecimal:    z.string().openapi({ example: '10.0000000', description: 'Human-readable price, computed as price / 10^decimals using the payment token\'s known decimal precision (see docs/guides/payment-tokens.md). Safe to display directly.' }),
     currency:        z.string().openapi({ example: 'XLM' }),
-    collection:      z.string().openapi({ example: 'CABC...DEF', description: 'Collection contract address' }),
+    collection:      z.string().openapi({ example: 'CABC...DEF', description: 'Collection contract address (network-specific Soroban contract ID: testnet vs mainnet)' }),
     nftTokenId:      bigIntString.openapi({ description: 'NFT token ID within the collection' }),
-    token:           z.string().openapi({ example: 'CABC...DEF', description: 'Payment token contract address' }),
+    token:           z.string().openapi({ example: 'CABC...DEF', description: 'Payment token contract address (network-specific SAC contract ID: testnet vs mainnet)' }),
     status:          z.enum(['Active', 'Sold', 'Cancelled', 'Auction']).openapi({ example: 'Active' }),
     recipients:      z.unknown().nullable().openapi({ description: 'Royalty recipients (JSON)' }),
     createdAtLedger: z.number().int().openapi({ example: 50000000, description: 'Ledger sequence when the listing was created' }),
@@ -45,9 +45,9 @@ export const AuctionSchema = registry.register(
   z.object({
     auctionId:       bigIntString.openapi({ description: 'Unique auction ID' }),
     creator:         z.string().openapi({ example: 'GABC...XYZ', description: 'Auction creator Stellar address' }),
-    collection:      z.string().openapi({ example: 'CABC...DEF' }),
+    collection:      z.string().openapi({ example: 'CABC...DEF', description: 'Collection contract address (network-specific)' }),
     nftTokenId:      bigIntString,
-    token:           z.string().openapi({ example: 'CABC...DEF', description: 'Payment token contract address' }),
+    token:           z.string().openapi({ example: 'CABC...DEF', description: 'Payment token contract address (network-specific SAC address)' }),
     reservePrice:    z.string().openapi({ example: '50000000', description: 'RAW minimum acceptable bid in the token\'s base units (unscaled i128). See `reservePriceDecimal` for the human-readable form.' }),
     reservePriceDecimal: z.string().openapi({ example: '5.0000000', description: 'Human-readable reserve price (reservePrice / 10^decimals).' }),
     highestBid:      z.string().openapi({ example: '75000000', description: 'RAW current highest bid in the token\'s base units (unscaled i128). See `highestBidDecimal` for the human-readable form.' }),
@@ -71,7 +71,7 @@ export const OfferSchema = registry.register(
     offerer:         z.string().openapi({ example: 'GABC...XYZ', description: 'Address that placed the offer' }),
     amount:          z.string().openapi({ example: '80000000', description: 'RAW offered amount in the token\'s base units (unscaled i128). See `amountDecimal` for the human-readable form.' }),
     amountDecimal:   z.string().openapi({ example: '8.0000000', description: 'Human-readable offer amount (amount / 10^decimals).' }),
-    token:           z.string().openapi({ example: 'CABC...DEF', description: 'Payment token contract address' }),
+    token:           z.string().openapi({ example: 'CABC...DEF', description: 'Payment token contract address (network-specific SAC address)' }),
     status:          z.enum(['Pending', 'Accepted', 'Rejected', 'Withdrawn']).openapi({ example: 'Pending' }),
     expiresAt:       bigIntString.optional().openapi({ description: 'Ledger timestamp after which the offer can be reclaimed; absent when it never expires', example: '1735689600' }),
     createdAtLedger: z.number().int().openapi({ example: 50000000 }),
@@ -98,7 +98,7 @@ export const CollectionSchema = registry.register(
   'Collection',
   z.object({
     id:               z.number().int().openapi({ example: 1 }),
-    contractAddress:  z.string().openapi({ example: 'CABC...DEF', description: 'Deployed collection contract address' }),
+    contractAddress:  z.string().openapi({ example: 'CABC...DEF', description: 'Deployed collection contract address (network-specific Soroban contract ID)' }),
     kind:             z.string().openapi({
       example: 'normal_721',
       description: 'Collection type: normal_721 | normal_1155 | lazy_721 | lazy_1155',
@@ -233,8 +233,24 @@ export const ErrorResponseSchema = registry.register(
   'ErrorResponse',
   z.object({
     error: z.object({
-      code:    z.string().openapi({ example: 'NOT_FOUND' }),
-      message: z.string().openapi({ example: 'Listing not found' }),
+      code: z.enum([
+        'BAD_REQUEST',
+        'NOT_FOUND',
+        'INTERNAL_SERVER_ERROR',
+        'UNAUTHORIZED',
+        'FORBIDDEN',
+        'RATE_LIMIT_EXCEEDED',
+        'QUERY_TOO_EXPENSIVE',
+        'CONFLICT',
+        'GONE',
+        'SERVICE_UNAVAILABLE',
+      ]).openapi({ example: 'NOT_FOUND', description: 'Machine-readable stable error code' }),
+      message: z.string().openapi({ example: 'Listing not found', description: 'Sanitized public error message (never exposes stack traces, SQL, or secrets)' }),
+      class: z.enum(['CLIENT_ERROR', 'SERVER_ERROR']).openapi({ example: 'CLIENT_ERROR', description: 'Operational error class' }),
+      requestId: z.string().optional().openapi({ example: 'req-example-0001', description: 'Request correlation ID matching X-Request-Id when available' }),
+      retryable: z.boolean().openapi({ example: false, description: 'Safe retry guidance for clients' }),
+      retryAfterSeconds: z.number().int().positive().optional().openapi({ example: 30, description: 'Suggested retry delay in seconds when retryable is true' }),
+      details: z.unknown().optional().openapi({ description: 'Optional sanitized 4xx validation or query-cost details; never populated on 5xx' }),
     }),
   }).openapi('ErrorResponse'),
 );
@@ -288,6 +304,41 @@ registry.registerPath({
         },
       },
     },
+    400: {
+      description: 'Validation failure or query cost exceeded',
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+          example: {
+            error: {
+              code: 'BAD_REQUEST',
+              message: 'limit: Too big: expected number to be <=100',
+              class: 'CLIENT_ERROR',
+              requestId: 'req-example-0001',
+              retryable: false,
+            },
+          },
+        },
+      },
+    },
+    500: {
+      description: 'Internal server error — sanitized public message, safe to retry after Retry-After',
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+          example: {
+            error: {
+              code: 'INTERNAL_SERVER_ERROR',
+              message: 'Failed to fetch listings',
+              class: 'SERVER_ERROR',
+              requestId: 'req-example-0001',
+              retryable: true,
+              retryAfterSeconds: 10,
+            },
+          },
+        },
+      },
+    },
   },
 });
 
@@ -300,7 +351,23 @@ registry.registerPath({
   request: { params: z.object({ id: z.string().openapi({ description: 'Listing ID' }) }) },
   responses: {
     200: { description: 'Listing details', content: { 'application/json': { schema: ListingSchema } } },
-    404: { description: 'Listing not found', content: { 'application/json': { schema: ErrorResponseSchema } } },
+    404: {
+      description: 'Listing not found',
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+          example: {
+            error: {
+              code: 'NOT_FOUND',
+              message: 'Listing not found',
+              class: 'CLIENT_ERROR',
+              requestId: 'req-example-0001',
+              retryable: false,
+            },
+          },
+        },
+      },
+    },
   },
 });
 
@@ -565,7 +632,24 @@ registry.registerPath({
       description: 'SSE stream (text/event-stream)',
       content: { 'text/event-stream': { schema: { type: 'string' } } },
     },
-    503: { description: 'Too many SSE connections', content: { 'application/json': { schema: ErrorResponseSchema } } },
+    503: {
+      description: 'Too many SSE connections or service temporarily unavailable',
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+          example: {
+            error: {
+              code: 'SERVICE_UNAVAILABLE',
+              message: 'Service temporarily unavailable',
+              class: 'SERVER_ERROR',
+              requestId: 'req-example-0001',
+              retryable: true,
+              retryAfterSeconds: 30,
+            },
+          },
+        },
+      },
+    },
   },
 });
 
@@ -787,8 +871,40 @@ registry.registerPath({
   security: [{ operatorToken: [] }],
   responses: {
     200: { description: 'Contract list', content: { 'application/json': { schema: z.array(z.record(z.string(), z.unknown())) } } },
-    401: { description: 'Missing or invalid operator token', content: { 'application/json': { schema: ErrorResponseSchema } } },
-    403: { description: 'Operator access not allowed from this IP', content: { 'application/json': { schema: ErrorResponseSchema } } },
+    401: {
+      description: 'Missing or invalid operator token',
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+          example: {
+            error: {
+              code: 'UNAUTHORIZED',
+              message: 'Invalid or missing operator token',
+              class: 'CLIENT_ERROR',
+              requestId: 'req-example-0001',
+              retryable: false,
+            },
+          },
+        },
+      },
+    },
+    403: {
+      description: 'Operator access not allowed from this IP',
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+          example: {
+            error: {
+              code: 'FORBIDDEN',
+              message: 'Operator access not allowed from this IP',
+              class: 'CLIENT_ERROR',
+              requestId: 'req-example-0001',
+              retryable: false,
+            },
+          },
+        },
+      },
+    },
   },
 });
 
@@ -859,6 +975,24 @@ registry.registerPath({
       content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } },
     },
     400: { description: 'Invalid query', content: { 'application/json': { schema: ErrorResponseSchema } } },
+    429: {
+      description: 'Rate limit exceeded — honour Retry-After before retrying',
+      content: {
+        'application/json': {
+          schema: ErrorResponseSchema,
+          example: {
+            error: {
+              code: 'RATE_LIMIT_EXCEEDED',
+              message: 'Too many requests to this endpoint, please try again later.',
+              class: 'CLIENT_ERROR',
+              requestId: 'req-example-0001',
+              retryable: true,
+              retryAfterSeconds: 60,
+            },
+          },
+        },
+      },
+    },
   },
 });
 
@@ -1110,7 +1244,8 @@ export function buildOpenApiDocument() {
       title: 'ElcareHub Indexer API',
       description:
         'Off-chain event indexer and REST API for the ElcareHub NFT marketplace on Stellar Soroban. ' +
-        'All BigInt values (IDs, endTime) are serialised as decimal strings.',
+        'All BigInt values (IDs, endTime) are serialised as decimal strings. ' +
+        'Note: Contract addresses are network-specific (testnet vs. mainnet); never reuse testnet contract IDs in mainnet environments.',
       version: '1.0.0',
       contact: { name: 'ElcareHub', url: 'https://elcarehub.io' },
     },

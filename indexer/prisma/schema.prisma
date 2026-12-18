@@ -1304,3 +1304,73 @@ model IndexerSnapshot {
   // Composite: recovery query pattern is "latest Verified snapshot at or before X"
   @@index([status, ledgerSequence])
 }
+
+// ── Notification delivery model (Issue #1262) ─────────────────────────────────
+//
+// A Notification is a persisted delivery record derived from a MarketplaceEvent.
+// One row is created per (targetWallet, sourceEventId) pair for every notifiable
+// event that involves that wallet.  The row tracks the full delivery lifecycle
+// so operators can answer: was it sent? was it read? was it suppressed as a
+// duplicate?
+//
+// State machine (see docs/guides/notification-delivery-states.md):
+//
+//   pending ──► delivered ──► read
+//       │
+//       ├──► duplicate   (suppressed — dedup key already exists for this wallet+event)
+//       └──► expired     (TTL elapsed before delivery was confirmed)
+//
+// Deduplication key: (targetWallet, sourceEventId) — unique.
+// A re-delivery attempt for the same wallet + event produces no new row; the
+// existing row is returned and the dedup counter is incremented.
+
+enum NotificationDeliveryStatus {
+  Pending    // Created; not yet acknowledged by any delivery channel.
+  Delivered  // At least one delivery channel (SSE / polling) confirmed delivery.
+  Read       // The wallet owner explicitly marked this notification as read.
+  Expired    // TTL elapsed (default 30 days) before delivery was confirmed.
+  Duplicate  // Suppressed: a row with the same dedup key already exists.
+}
+
+model Notification {
+  id               Int                        @id @default(autoincrement())
+  /// Stable dedup key: "<eventType>:<resourceId|global>:<ledgerSequence>"
+  /// Mirrors IndexerNotification.id computed by notification-model.ts.
+  notificationId   String
+  targetWallet     String
+  eventType        String
+  domain           String                     // EventDomain value
+  priority         String                     // EventPriority value
+  summary          String
+  resourceId       String?
+  resourceType     String?
+  amount           String?
+  token            String?
+  ledgerSequence   Int
+  ledgerTimestamp  DateTime?
+
+  status           NotificationDeliveryStatus @default(Pending)
+
+  /// ISO-8601 timestamp when status transitioned to Delivered.
+  deliveredAt      DateTime?
+  /// ISO-8601 timestamp when status transitioned to Read.
+  readAt           DateTime?
+  /// ISO-8601 timestamp when this notification expires (default: now + 30 days).
+  expiresAt        DateTime
+
+  /// Foreign key to the source MarketplaceEvent row.
+  sourceEventId    Int
+  /// Set when status = Duplicate; references the surviving notification row.
+  deduplicatedById Int?
+
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  /// Dedup constraint: one notification per wallet per source event.
+  @@unique([targetWallet, sourceEventId])
+  /// Fast lookup for the bell-polling endpoint.
+  @@index([targetWallet, status, ledgerSequence])
+  /// TTL sweep: find Pending rows past their expiry.
+  @@index([status, expiresAt])
+  @@index([ledgerSequence])
+}

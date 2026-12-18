@@ -6,11 +6,9 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
-import Image from "next/image";
 import Link from "next/link";
 import {
   getAuction,
-  stroopsToXlm,
   Auction,
   blockBidder,
   unblockBidder,
@@ -19,7 +17,7 @@ import {
   refundLosingBid,
 } from "@/lib/contract";
 import { StrKey } from "@stellar/stellar-sdk";
-import { fetchMetadata, cidToGatewayUrl, ArtworkMetadata } from "@/lib/ipfs";
+import { fetchMetadata, ArtworkMetadata } from "@/lib/ipfs";
 import {
   subscribeToMarketplaceEvents,
   getAuctionBidHistory,
@@ -36,18 +34,20 @@ import { useServerClock } from "@/hooks/useServerClock";
 import { GuardButton } from "@/components/WalletGuard";
 import { ResourceState } from "@/components/PageStates";
 import { AuctionManagementPanel } from "@/components/AuctionManagementPanel";
+import { ArtworkImage } from "@/components/ArtworkImage";
 import { config } from "@/lib/config";
 import { getTokenConfigByAddress, getNativeTokenConfig } from "@/config/tokens";
 import {
   calculateMinimumNextBid,
   validateAmountInput,
   baseToDisplay,
+  formatAmount,
 } from "@/lib/amount";
 import { formatLedgerTime } from "@/lib/format";
+import { t } from "@/lib/i18n";
 import {
   ArrowLeft,
   Clock,
-  Gavel,
   Trophy,
   History,
   RefreshCw,
@@ -634,6 +634,7 @@ export default function AuctionDetailPage() {
   const [auction, setAuction] = useState<Auction | null>(null);
   const [metadata, setMetadata] = useState<ArtworkMetadata | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [metadataError, setMetadataError] = useState(false);
   const [pageError, setPageError] = useState<PageStateError | null>(null);
   const [activeTab, setActiveTab] = useState<"details" | "bids">("details");
   const [bidAmountXlm, setBidAmountXlm] = useState("");
@@ -673,6 +674,7 @@ export default function AuctionDetailPage() {
   const loadData = useCallback(async () => {
     if (!id) return;
     setIsLoading(true);
+    setMetadataError(false);
     setPageError(null);
     try {
       const auctionData = await getAuction(Number(id));
@@ -680,7 +682,10 @@ export default function AuctionDetailPage() {
       setLiveEndTime(auctionData.end_time);
       setLastLoadedAt(Date.now());
 
-      const meta = await fetchMetadata(auctionData.metadata_cid).catch(() => null);
+      const meta = await fetchMetadata(auctionData.metadata_cid).catch(() => {
+        setMetadataError(true);
+        return null;
+      });
       setMetadata(meta);
     } catch (err) {
       // Distinguishes "this auction id doesn't exist" from "the indexer/RPC
@@ -869,9 +874,16 @@ export default function AuctionDetailPage() {
   const hasNoBids = auction ? auction.highest_bid === 0n : true;
   const canEditReserve = isActive && !isExpired && isCreator && hasNoBids;
 
-  const imageUrl = metadata?.image ? cidToGatewayUrl(metadata.image) : null;
-  const highestBidXlm = auction ? stroopsToXlm(auction.highest_bid) : "0";
-  const reserveXlm = auction ? stroopsToXlm(auction.reserve_price) : "0";
+  const bidToken = auction
+    ? getTokenConfigByAddress(auction.token) ?? getNativeTokenConfig()
+    : getNativeTokenConfig();
+  const highestBidDisplay = auction
+    ? formatAmount(auction.highest_bid, bidToken)
+    : formatAmount(0n, bidToken);
+  const reserveDisplay = auction
+    ? formatAmount(auction.reserve_price, bidToken)
+    : formatAmount(0n, bidToken);
+  const reserveXlm = auction ? baseToDisplay(auction.reserve_price, bidToken) : "0";
   const minimumNextBidBase = auction
     ? calculateMinimumNextBid(
         auction.highest_bid,
@@ -879,9 +891,6 @@ export default function AuctionDetailPage() {
         minimumIncrement
       )
     : 0n;
-  const bidToken = auction
-    ? getTokenConfigByAddress(auction.token) ?? getNativeTokenConfig()
-    : getNativeTokenConfig();
   const minimumNextBidDisplay = baseToDisplay(minimumNextBidBase, bidToken);
 
   // ── Loading skeleton ──────────────────────────────────────
@@ -960,19 +969,13 @@ export default function AuctionDetailPage() {
         <div className="grid gap-10 lg:grid-cols-[1fr_420px]">
           {/* Artwork image */}
           <div className="relative aspect-square overflow-hidden rounded-3xl bg-brand-50 shadow-md">
-            {imageUrl ? (
-              <Image
-                src={imageUrl}
-                alt={metadata?.title ?? `Auction #${auction.auction_id}`}
-                fill
-                className="object-cover"
-                unoptimized
-              />
-            ) : (
-              <div className="flex h-full items-center justify-center">
-                <Gavel size={64} className="text-brand-200" />
-              </div>
-            )}
+            <ArtworkImage
+              metadata={metadata}
+              isLoading={isLoading}
+              metadataError={metadataError}
+              fallbackId={auction.auction_id}
+              showContentAdvisory={false}
+            />
 
             {/* Status badge */}
             <span
@@ -1042,7 +1045,7 @@ export default function AuctionDetailPage() {
                 </span>
                 <span className="text-xl font-bold text-gray-900">
                   {auction.highest_bid > 0n
-                    ? `${highestBidXlm} XLM`
+                    ? highestBidDisplay
                     : "No bids yet"}
                 </span>
               </div>
@@ -1076,7 +1079,7 @@ export default function AuctionDetailPage() {
                   </div>
                 ) : (
                   <div className="flex items-center gap-1.5">
-                    <span className="font-medium text-gray-700">{reserveXlm} XLM</span>
+                    <span className="font-medium text-gray-700">{reserveDisplay}</span>
                     {canEditReserve && (
                       <button
                         onClick={() => setIsEditingReserve(true)}
@@ -1147,7 +1150,7 @@ export default function AuctionDetailPage() {
                 </p>
                 {bidSuccess && (
                   <p className="flex items-center gap-1 text-xs text-green-600">
-                    <CheckCircle2 size={13} /> Bid placed successfully!
+                    <CheckCircle2 size={13} /> {t("bid_success_status")}
                   </p>
                 )}
               </div>
@@ -1188,7 +1191,7 @@ export default function AuctionDetailPage() {
             {finalizeSuccess && (
               <div className="flex items-center gap-2 rounded-xl bg-green-50 px-4 py-3 text-sm text-green-700">
                 <CheckCircle2 size={16} />
-                Auction finalized successfully!
+                {t("finalize_success_status")}
               </div>
             )}
 
@@ -1206,7 +1209,7 @@ export default function AuctionDetailPage() {
                       auction.highest_bidder
                         ? `${auction.highest_bidder.slice(0, 8)}…`
                         : "unknown"
-                    } for ${highestBidXlm} XLM`
+                    } for ${highestBidDisplay}`
                   : "Auction ended with no bids"}
               </div>
             )}

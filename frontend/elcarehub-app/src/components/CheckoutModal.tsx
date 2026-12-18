@@ -15,7 +15,7 @@
 //   • Stale listing triggers re-confirmation requirement
 // ─────────────────────────────────────────────────────────────
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   X,
   CreditCard,
@@ -42,6 +42,7 @@ import { useDisclosure } from "@/hooks/useDisclosure";
 import { buildExpectedBuyArtworkIntent } from "@/lib/tx-intent";
 import { getNetworkLabel } from "@/lib/preflight";
 import { config } from "@/lib/config";
+import { useTxLifecycle, txStatusMessage } from "@/hooks/useTxLifecycle";
 
 interface CheckoutModalProps {
   isOpen: boolean;
@@ -72,6 +73,16 @@ export function CheckoutModal({
   isBuyingCrypto,
 }: CheckoutModalProps) {
   const { dialogRef, titleId } = useModalA11y(isOpen, onClose);
+
+  // Issue #1141 — cancellation regression guard.
+  //
+  // Cancelling checkout (close button, backdrop click, Escape) must leave
+  // listing state unchanged and must never emit a success signal. If the
+  // user cancels while a purchase is still in flight, a late-resolving
+  // transaction must not call `onPurchased`/`onClose` (which would surface
+  // a success toast after the user already backed out).
+  const purchaseInFlightRef = useRef(false);
+  const cancelledRef = useRef(false);
 
   // Work item C: disclosure acknowledgement
   const { disclosure, acknowledged: disclosureAcknowledged, acknowledge: acknowledgeDisclosure, blocksAction } = useDisclosure('purchase');
@@ -120,11 +131,20 @@ export function CheckoutModal({
   // ── Reset on open/close ────────────────────────────────────
   useEffect(() => {
     if (!isOpen) {
+      // If the modal is dismissed while a purchase is still signing, mark
+      // the flow as cancelled so a late success cannot emit a toast.
+      if (purchaseInFlightRef.current) {
+        cancelledRef.current = true;
+      }
       setStep("preview");
       setConflictMessage(null);
       setPreviewError(null);
       resetTx();
       resetPreflight();
+    } else {
+      // Fresh open — clear any prior cancellation state.
+      cancelledRef.current = false;
+      purchaseInFlightRef.current = false;
     }
   }, [isOpen, resetPreflight, resetTx]);
 
@@ -141,7 +161,12 @@ export function CheckoutModal({
         setSelectedToken(defaultToken);
 
         const feeBps = await getProtocolFee();
-        const p = calculateSettlementPreview(listing, feeBps, defaultToken?.symbol ?? "XLM");
+        const p = calculateSettlementPreview(
+          listing,
+          feeBps,
+          defaultToken?.symbol ?? "XLM",
+          defaultToken?.decimals ?? 7
+        );
         setPreview(p);
         setPreviewError(null);
       } catch (err) {
@@ -158,7 +183,7 @@ export function CheckoutModal({
       if (!preview) return;
       try {
         const feeBps = await getProtocolFee();
-        const p = calculateSettlementPreview(listing, feeBps, token.symbol);
+        const p = calculateSettlementPreview(listing, feeBps, token.symbol, token.decimals);
         setPreview(p);
       } catch {
         // non-fatal — keep old preview
@@ -185,7 +210,12 @@ export function CheckoutModal({
         if (freshListing) {
           try {
             const feeBps = await getProtocolFee();
-            const updated = calculateSettlementPreview(freshListing, feeBps, selectedToken.symbol);
+            const updated = calculateSettlementPreview(
+            freshListing,
+            feeBps,
+            selectedToken.symbol,
+            selectedToken.decimals
+          );
             setPreview(updated);
           } catch {
             // keep old preview visible alongside the conflict message
@@ -216,6 +246,7 @@ export function CheckoutModal({
 
       setStep("processing");
       resetTx();
+      purchaseInFlightRef.current = true;
       const success = await runTx(() => onCryptoPurchase(), {
         action: "Purchase",
         // Issue #524 — fingerprint on the listing + buyer + price/token, so
@@ -233,7 +264,13 @@ export function CheckoutModal({
           },
         },
       });
+      purchaseInFlightRef.current = false;
       if (success) {
+        // Issue #1141 — if the user cancelled while signing, do not emit a
+        // success signal (no toast, no onPurchased, no forced close).
+        if (cancelledRef.current) {
+          return;
+        }
         posthog.capture("Purchase Successful", {
           listing_id: listing.listing_id,
           buyer_total_xlm: preview.buyerTotalDisplay,
@@ -245,6 +282,9 @@ export function CheckoutModal({
         setStep("preview");
       } else {
         // success is null — lifecycle transitioned to error; let TxErrorPanel render
+        if (cancelledRef.current) {
+          return;
+        }
         setStep("confirm");
       }
     }
@@ -261,7 +301,7 @@ export function CheckoutModal({
     : isPreflighting
     ? "Verifying listing is still available…"
     : isBuying
-    ? txStateLabel(txState.state) || "Processing your purchase. Please check your wallet for a signature request."
+    ? txStatusMessage(txState)
     : "";
   const statusPoliteness =
     (conflictMessage || txState.state === "error" || previewError) && !isPreflighting
@@ -269,7 +309,7 @@ export function CheckoutModal({
       : "polite";
 
   const buttonLabel = () => {
-    if (isBuying) return txStateLabel(txState.state) || "Processing…";
+    if (isBuying) return txStatusMessage(txState, { short: true });
     if (step === "confirm") return `Confirm & Pay ${preview?.buyerTotalDisplay ?? ""} ${selectedToken.symbol}`;
     return `Review & Pay ${preview?.itemPriceDisplay ?? ""} ${selectedToken.symbol}`;
   };
@@ -592,7 +632,7 @@ export function CheckoutModal({
               {isBuying ? (
                 <>
                   <Loader2 className="animate-spin" size={18} aria-hidden="true" />
-                  {txStateLabel(txState.state) || "Processing…"}
+                  {txStatusMessage(txState, { short: true })}
                 </>
               ) : (
                 buttonLabel()

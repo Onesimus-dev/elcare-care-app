@@ -9,10 +9,14 @@ import Link from "next/link";
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import { useAuctions } from "@/hooks/useAuctions";
-import { Auction, stroopsToXlm } from "@/lib/contract";
+import { Auction } from "@/lib/contract";
+import { DEFAULT_TOKEN, getTokenConfigByAddress } from "@/config/tokens";
+import { formatTokenAmount } from "@/lib/amount";
 import { fetchMetadata, cidToGatewayUrl, ArtworkMetadata } from "@/lib/ipfs";
-import { AuctionCardSkeleton } from "@/components/Skeletons";
+import { AuctionCardGridSkeleton } from "@/components/Skeletons";
+import { EmptyState, ResourceState } from "@/components/PageStates";
 import { useFilterUrlSync } from "@/hooks/useFilterUrlSync";
+import { ArtworkImage } from "@/components/ArtworkImage";
 import {
   Gavel,
   Clock,
@@ -88,13 +92,20 @@ function TimeRemaining({ endTime }: { endTime: number }) {
 
 function AuctionCard({ auction }: { auction: Auction }) {
   const [metadata, setMetadata] = useState<ArtworkMetadata | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [metadataError, setMetadataError] = useState(false);
 
   useEffect(() => {
-    getCachedMetadata(auction.metadata_cid).then(setMetadata);
+    setIsLoading(true);
+    setMetadataError(false);
+    getCachedMetadata(auction.metadata_cid)
+      .then(setMetadata)
+      .catch(() => setMetadataError(true))
+      .finally(() => setIsLoading(false));
   }, [auction.metadata_cid]);
 
-  const imageUrl = metadata?.image ? cidToGatewayUrl(metadata.image) : null;
-  const currentBidXlm = parseFloat(stroopsToXlm(auction.highest_bid));
+  const tokenConfig = auction.token ? getTokenConfigByAddress(auction.token) : undefined;
+  const tokenFallbackSymbol = auction.token ? "UNKNOWN" : DEFAULT_TOKEN.symbol;
 
   return (
     <Link
@@ -103,19 +114,14 @@ function AuctionCard({ auction }: { auction: Auction }) {
     >
       {/* Image */}
       <div className="relative aspect-square bg-brand-50">
-        {imageUrl ? (
-          <Image
-            src={imageUrl}
-            alt={metadata?.title ?? "Auction artwork"}
-            fill
-            className="object-cover group-hover:scale-105 transition-transform duration-500"
-            unoptimized
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center text-5xl text-brand-300">
-            <Gavel size={48} />
-          </div>
-        )}
+        <ArtworkImage
+          metadata={metadata}
+          isLoading={isLoading}
+          metadataError={metadataError}
+          fallbackId={auction.auction_id}
+          imageClassName="group-hover:scale-105"
+          showContentAdvisory={false}
+        />
 
         {/* Status badge */}
         <span
@@ -137,8 +143,10 @@ function AuctionCard({ auction }: { auction: Auction }) {
           <div className="flex items-center gap-1.5">
             <Trophy size={13} className="text-brand-500" />
             <span className="text-sm font-semibold text-gray-800">
-              {currentBidXlm > 0
-                ? `${stroopsToXlm(auction.highest_bid)} XLM`
+              {auction.highest_bid > 0n
+                ? formatTokenAmount(auction.highest_bid, tokenConfig, {
+                    fallbackSymbol: tokenFallbackSymbol,
+                  })
                 : "No bids"}
             </span>
           </div>
@@ -149,7 +157,10 @@ function AuctionCard({ auction }: { auction: Auction }) {
         </div>
 
         <p className="text-xs text-gray-400">
-          Reserve: {stroopsToXlm(auction.reserve_price)} XLM
+          Reserve:{" "}
+          {formatTokenAmount(auction.reserve_price, tokenConfig, {
+            fallbackSymbol: tokenFallbackSymbol,
+          })}
         </p>
       </div>
     </Link>
@@ -293,18 +304,20 @@ export default function AuctionsPage() {
       {/* Content */}
       <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8">
         {/* Error state */}
-        {error && <ErrorState title="Failed to load auctions" message={error} onRetry={refresh} />}
-
-        {/* Loading skeletons */}
-        {isLoading && !error && (
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <AuctionCardSkeleton key={i} />
-            ))}
-          </div>
+        {error && (
+          <ResourceState
+            isLoading={false}
+            error={{ category: "unavailable", message: error, retryable: true }}
+            onRetry={refresh}
+          />
         )}
 
-        {/* Empty / No Results state */}
+        {/* Loading skeletons — grid matches the real auction grid so layout is stable */}
+        {isLoading && !error && (
+          <AuctionCardGridSkeleton count={8} label="Loading auctions…" />
+        )}
+
+        {/* Empty / No Results state — locale-keyed copy, never implies a network error */}
         {!isLoading && !error && filtered.length === 0 && (
           tab !== "all" ? (
             <EmptyState
