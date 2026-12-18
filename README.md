@@ -463,6 +463,8 @@ ElcareHub handles on-chain value on behalf of artists and collectors. We take se
 - **Incident runbook:** [docs/INCIDENT_RUNBOOK.md](docs/INCIDENT_RUNBOOK.md) — pause procedure, admin key rotation, indexer re-org recovery, and secret rotation.
 - **Operational runbooks:** [docs/runbooks/](docs/runbooks/README.md) — detailed procedures for stalled ingestion, reorgs, DB/Redis outage, compromised keys, Pinata outage, wallet issues, and deployment config errors.
 - **Secret inventory:** [docs/secret-inventory.md](docs/secret-inventory.md) — every secret classified with storage location, owner, and rotation schedule.
+- **Database backup access controls:** [docs/database-backup-access-controls.md](docs/database-backup-access-controls.md) — encryption at rest, access matrix, and restore authorization workflow.
+- **Storage and retention exceptions:** [docs/storage-exceptions.md](docs/storage-exceptions.md) — dispute, incident, financial, and legal hold exceptions with ownership and expiry tracking.
 - **Reliability program:** [docs/reliability/](docs/reliability/README.md) — quarterly reviews, domain owners, scored backlog, and decision records aligned with `versions.toml`.
 - **Release verification:** [docs/RELEASE_VERIFICATION.md](docs/RELEASE_VERIFICATION.md) — how contract WASM, ABI, frontend, and indexer image release artifacts are signed (GitHub build provenance + keyless cosign) and how to independently verify each one before deploying.
 
