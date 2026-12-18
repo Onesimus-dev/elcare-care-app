@@ -39,9 +39,41 @@ export const SERVER_CLOCK_TOLERANCE_MS = 5_000;
 const HEALTH_TIMEOUT_MS = 4_000;
 
 /**
+ * Normalize the indexer's `timestamp` field into epoch milliseconds.
+ *
+ * The `/health` payload may express the timestamp as epoch seconds (the
+ * common case for indexers) or epoch milliseconds, and may arrive as a
+ * numeric string. Anything that is not a finite, positive number is treated
+ * as malformed and yields `null` so callers fall back to the last-known-good
+ * offset (or 0) instead of computing a garbage offset.
+ */
+function normalizeServerTimestamp(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === "string" && raw.trim() === "") return null;
+  const value = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(value) || value <= 0) return null;
+
+  // Values below ~1e12 are epoch seconds (1e12 ms is year 2001); scale up.
+  // Values at/above that are already epoch milliseconds.
+  const ms = value < 1e12 ? value * 1000 : value;
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  return ms;
+}
+
+/**
  * Fetch one clock-offset sample from the indexer's `/health` endpoint.
- * Returns `null` when the indexer is unreachable or the response is
- * malformed — callers should keep using the last-known-good offset (or 0).
+ *
+ * Returns `null` when the indexer is unreachable, times out, or returns a
+ * malformed timestamp. Callers must treat `null` as "no new information":
+ * keep the last-known-good offset, or fall back to `offsetMs = 0` with
+ * `isSynced = false` so the UI can mark the countdown as unverified rather
+ * than silently trusting a drifting local clock.
+ *
+ * Because the offset is always expressed relative to the local clock at
+ * sample time (`offsetMs = serverNow - localNow`), it stays valid across
+ * tab suspension/resume: recomputing `Date.now() + offsetMs` after resume
+ * yields server time without accumulating local-clock drift, and callers
+ * should re-sample on visibility change to refresh the offset.
  */
 export async function sampleServerClockOffset(): Promise<ServerClockSample | null> {
   if (!config.indexerUrl) return null;
@@ -54,15 +86,16 @@ export async function sampleServerClockOffset(): Promise<ServerClockSample | nul
       validateStatus: () => true,
     });
     const requestEnd = Date.now();
-    const latencyMs = requestEnd - requestStart;
+    const latencyMs = Math.max(0, requestEnd - requestStart);
 
-    const serverTimestamp = Number(res.data?.timestamp);
-    if (!Number.isFinite(serverTimestamp) || serverTimestamp <= 0) return null;
+    const serverTimestamp = normalizeServerTimestamp(res.data?.timestamp);
+    if (serverTimestamp === null) return null;
 
     // Assume symmetric latency: the server's `timestamp` was captured
     // roughly latencyMs/2 after we sent the request.
     const estimatedServerNowAtReceive = serverTimestamp + latencyMs / 2;
     const offsetMs = estimatedServerNowAtReceive - requestEnd;
+    if (!Number.isFinite(offsetMs)) return null;
 
     return { offsetMs, latencyMs, sampledAt: requestEnd };
   } catch {
