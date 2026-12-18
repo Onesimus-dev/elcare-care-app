@@ -70,18 +70,18 @@ export function AdminConfirmationModal({
         <StatusAnnouncer message={statusMessage} />
 
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-gray-100 p-6">
-          <div className="flex items-center gap-3">
-            <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${iconClasses[confirmVariant]}`} aria-hidden="true">
+        <div className="flex items-start justify-between gap-3 border-b border-gray-100 p-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${iconClasses[confirmVariant]}`} aria-hidden="true">
               <ShieldAlert className="h-6 w-6" />
             </div>
-            <h3 id={titleId} className="font-display text-xl font-bold text-midnight-950">{title}</h3>
+            <h3 id={titleId} className="min-w-0 break-words font-display text-xl font-bold text-midnight-950">{title}</h3>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Cancel and close dialog"
-            className="rounded-full p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 disabled:pointer-events-none disabled:opacity-40"
+            className="-m-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 disabled:pointer-events-none disabled:opacity-40"
             disabled={isProcessing}
           >
             <X className="h-5 w-5" aria-hidden="true" />

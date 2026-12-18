@@ -109,14 +109,14 @@ export function ActiveFilterChips({ filters, dispatch, collections = [], classNa
       {chips.map((chip) => (
         <span
           key={chip.key}
-          className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 py-1 pl-3 pr-1.5 text-xs font-medium text-brand-700"
+          className="inline-flex items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 py-1 pl-3 pr-0 text-xs font-medium text-brand-700"
         >
           {chip.label}
           <button
             type="button"
             onClick={chip.onRemove}
             aria-label={`Remove filter: ${chip.label}`}
-            className="flex h-4 w-4 items-center justify-center rounded-full text-brand-500 hover:bg-brand-200 hover:text-brand-800 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-1 transition-colors"
+            className="relative flex h-4 w-4 items-center justify-center rounded-full text-brand-500 hover:bg-brand-200 hover:text-brand-800 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-1 transition-colors before:absolute before:-inset-3.5 before:content-['']"
           >
             <X size={11} aria-hidden="true" />
           </button>
@@ -126,7 +126,7 @@ export function ActiveFilterChips({ filters, dispatch, collections = [], classNa
         <button
           type="button"
           onClick={() => dispatch({ type: "CLEAR_ALL" })}
-          className="text-xs font-semibold text-gray-500 underline-offset-2 hover:text-gray-700 hover:underline"
+          className="relative inline-flex min-h-11 items-center px-2 text-xs font-semibold text-gray-500 underline-offset-2 hover:text-gray-700 hover:underline"
         >
           Clear all
         </button>

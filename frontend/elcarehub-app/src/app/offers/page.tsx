@@ -11,6 +11,7 @@ import { useOffersWithReconciliation, useWithdrawOffer, useReclaimOffer } from "
 import { stroopsToXlm, Offer, deriveOfferUIStatus } from "@/lib/contract";
 import { ShoppingBag, Clock, CheckCircle, XCircle, ArrowUpRight, History, Activity, TrendingUp, Loader2, Inbox, CalendarClock, Timer, Coins, AlertTriangle, X, ExternalLink, AlertOctagon } from "lucide-react";
 import { WalletGuard } from "@/components/WalletGuard";
+import { Breadcrumb } from "@/components/Breadcrumb";
 import { ResourceState } from "@/components/PageStates";
 import { categorizePageError } from "@/lib/pageState";
 import { SUPPORTED_TOKENS } from "@/config/tokens";
@@ -124,6 +125,14 @@ export default function OffersPage() {
 
       <WalletGuard actionName="To access your offers dashboard">
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+
+          <Breadcrumb
+            items={[
+              { label: "Home", href: "/" },
+              { label: "My Offers" },
+            ]}
+            className="mb-8"
+          />
 
           {/* Header — Heritage Glow Design */}
           <div className="relative mb-12 overflow-hidden rounded-[3rem] bg-midnight-900 border border-white/5 shadow-2xl p-8 sm:p-12">

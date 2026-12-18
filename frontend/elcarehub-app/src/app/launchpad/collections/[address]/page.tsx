@@ -2,6 +2,7 @@ import { Metadata } from 'next'
 import CollectionDetailClient from './CollectionDetailClient'
 import { getCollections } from '@/lib/indexer'
 import { config } from '@/lib/config'
+import Breadcrumb from '@/components/ui/Breadcrumb'
 
 interface CollectionPageProps {
   params: Promise<{ address: string }>
@@ -77,5 +78,27 @@ export async function generateMetadata({ params }: CollectionPageProps): Promise
 
 export default async function CollectionPage({ params }: CollectionPageProps) {
   const { address } = await params
-  return <CollectionDetailClient address={address} />
+
+  let collectionName = `Collection ${address.slice(0, 6)}…${address.slice(-4)}`
+  try {
+    const { collections } = await getCollections({ creator: address })
+    const collection = collections[0]
+    if (collection?.name) {
+      collectionName = collection.name
+    }
+  } catch (error) {
+    console.error('Failed to load collection for breadcrumb:', error)
+  }
+
+  return (
+    <>
+      <Breadcrumb
+        items={[
+          { label: 'Launchpad', href: '/launchpad' },
+          { label: collectionName },
+        ]}
+      />
+      <CollectionDetailClient address={address} />
+    </>
+  )
 }

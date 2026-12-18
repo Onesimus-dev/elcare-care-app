@@ -107,7 +107,7 @@ export function MagicWalletModal({ isOpen, onClose }: MagicWalletModalProps) {
                 <div className="tribal-strip h-2" aria-hidden="true" />
 
                 {/* Header */}
-                <div className="flex items-center justify-between p-6 pb-0">
+                <div className="flex items-center justify-between gap-3 p-6 pb-0">
                     <h2 id={titleId} className="font-display text-2xl font-bold text-midnight-900">
                         Magic <span className="text-brand-500">Wallet</span>
                     </h2>
@@ -115,7 +115,7 @@ export function MagicWalletModal({ isOpen, onClose }: MagicWalletModalProps) {
                         type="button"
                         onClick={onClose}
                         aria-label="Close Magic wallet dialog"
-                        className="rounded-full p-2 text-gray-400 hover:bg-gray-100 hover:text-midnight-900 transition-colors"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-gray-400 hover:bg-gray-100 hover:text-midnight-900 transition-colors"
                     >
                         <X size={20} aria-hidden="true" />
                     </button>

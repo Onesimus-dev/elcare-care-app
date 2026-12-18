@@ -78,16 +78,16 @@ export function SearchFilter({
             />
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
             <button
               onClick={() => setShowFilters(!showFilters)}
-              className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition-all ${
+              className={`flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition-all ${
                 showFilters || hasActiveFilters
                   ? "border-brand-500 bg-brand-50 text-brand-600 shadow-sm"
                   : "border-gray-200 text-gray-600 hover:bg-gray-50"
               }`}
             >
-              <SlidersHorizontal size={16} />
+              <SlidersHorizontal size={18} />
               <span className="hidden sm:inline">Advanced Filters</span>
               <span className="sm:hidden">Filters</span>
               {hasActiveFilters && (
@@ -105,7 +105,7 @@ export function SearchFilter({
               <select
                 value={filters.sort}
                 onChange={(e) => onFilterChange({ sort: e.target.value as SortOption })}
-                className="appearance-none rounded-xl border border-gray-200 bg-gray-50 py-3 pl-12 pr-10 text-sm font-semibold text-gray-700 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/10 cursor-pointer shadow-sm transition-all"
+                className="min-h-[44px] appearance-none rounded-xl border border-gray-200 bg-gray-50 py-3 pl-12 pr-10 text-sm font-semibold text-gray-700 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/10 cursor-pointer shadow-sm transition-all"
               >
                 {SORT_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -132,7 +132,7 @@ export function SearchFilter({
                   <button
                     key={status}
                     onClick={() => onFilterChange({ status })}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                    className={`min-h-[44px] min-w-[44px] rounded-lg px-3 py-2 text-xs font-bold transition-all ${
                       filters.status === status
                         ? "bg-brand-500 text-white shadow-md shadow-brand-500/20"
                         : "bg-white text-gray-600 border border-gray-200 hover:border-brand-300"
@@ -193,9 +193,9 @@ export function SearchFilter({
             {hasActiveFilters && (
               <button
                 onClick={clearFilters}
-                className="flex items-center gap-1.5 text-sm font-bold text-brand-600 hover:text-brand-700 transition-colors"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-bold text-brand-600 hover:text-brand-700 transition-colors"
               >
-                <X size={14} />
+                <X size={16} />
                 Reset All Filters
               </button>
             )}

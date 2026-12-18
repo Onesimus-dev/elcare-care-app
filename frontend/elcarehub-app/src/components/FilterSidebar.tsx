@@ -119,7 +119,7 @@ export function FilterSidebar({ filters, dispatch, isOpen, setIsOpen, recentArti
             <button
               onClick={() => setIsOpen(false)}
               aria-label="Close filters"
-              className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] lg:hidden"
+              className="touch-target inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-2 text-gray-400 hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] lg:hidden"
             >
               <X size={20} />
             </button>
@@ -129,9 +129,12 @@ export function FilterSidebar({ filters, dispatch, isOpen, setIsOpen, recentArti
             {/* Status Filter */}
             <div className="space-y-4">
               <h3 className="text-sm font-medium text-gray-900">Status</h3>
-              <div className="space-y-2">
+              <div className="space-y-1">
                 {statuses.map((status) => (
-                  <label key={status} className="flex items-center gap-3 cursor-pointer">
+                  <label
+                    key={status}
+                    className="touch-target flex min-h-[44px] cursor-pointer items-center gap-3 py-2"
+                  >
                     <input
                       type="radio"
                       name="status"
@@ -173,16 +176,19 @@ export function FilterSidebar({ filters, dispatch, isOpen, setIsOpen, recentArti
             {/* Collection Filter */}
             <div className="space-y-4">
               <h3 className="text-sm font-medium text-gray-900">Collections</h3>
-              <div className="space-y-2 max-h-48 overflow-y-auto">
+              <div className="max-h-64 space-y-1 overflow-y-auto">
                 {collections.length > 0 ? (
                   collections.map((coll) => (
-                    <label key={coll.contractAddress} className="flex items-center gap-3 cursor-pointer">
+                    <label
+                      key={coll.contractAddress}
+                      className="touch-target flex min-h-[44px] cursor-pointer items-center gap-3 py-2"
+                    >
                       <div
                         role="checkbox"
                         tabIndex={0}
                         aria-checked={filters.collection.includes(coll.contractAddress)}
                         aria-label={coll.name || "Unnamed"}
-                        className={`flex h-4 w-4 items-center justify-center rounded border focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] ${
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] ${
                           filters.collection.includes(coll.contractAddress)
                             ? "border-brand-500 bg-brand-500 text-white"
                             : "border-gray-300 bg-white"
@@ -198,7 +204,7 @@ export function FilterSidebar({ filters, dispatch, isOpen, setIsOpen, recentArti
                           }
                         }}
                       >
-                        {filters.collection.includes(coll.contractAddress) && <Check size={12} />}
+                        {filters.collection.includes(coll.contractAddress) && <Check size={14} />}
                       </div>
                       <span className="text-sm text-gray-700">{coll.name || "Unnamed"}</span>
                       {/* NFT Count badge mock since indexer doesn't explicitly type it */}
@@ -260,13 +266,13 @@ export function FilterSidebar({ filters, dispatch, isOpen, setIsOpen, recentArti
                 dispatch({ type: "CLEAR_ALL" });
                 setIsOpen(false);
               }}
-              className="w-full rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)]"
+              className="touch-target min-h-[44px] w-full rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)]"
             >
               Reset all filters
             </button>
             <button
               onClick={() => setIsOpen(false)}
-              className="w-full rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] lg:hidden"
+              className="touch-target min-h-[44px] w-full rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] lg:hidden"
             >
               Close
             </button>

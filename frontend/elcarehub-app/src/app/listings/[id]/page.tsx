@@ -4,6 +4,7 @@
 
 import { Metadata } from "next";
 import ListingClient from "./ListingClient";
+import Breadcrumb from "@/components/Breadcrumb";
 import { getListing, getAuction, stroopsToXlm } from "@/lib/contract";
 import { fetchMetadata, cidToGatewayUrl } from "@/lib/ipfs";
 import { config } from "@/lib/config";
@@ -123,6 +124,32 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
 }
 
-export default function ListingPage({ params }: PageProps) {
-  return <ListingClient id={params.id} />;
+export default async function ListingPage({ params }: PageProps) {
+  const { id } = params;
+
+  let listing = null;
+  let auction = null;
+  let metadata = null;
+
+  try { listing = await getListing(Number(id)); } catch {}
+  try { auction = await getAuction(Number(id)); } catch {}
+
+  const cid = listing?.metadata_cid || auction?.metadata_cid;
+  if (cid) {
+    try { metadata = await fetchMetadata(cid); } catch {}
+  }
+
+  const title = metadata?.title || `Artwork #${id}`;
+
+  return (
+    <>
+      <Breadcrumb
+        items={[
+          { label: "Explore", href: "/explore" },
+          { label: title },
+        ]}
+      />
+      <ListingClient id={id} />
+    </>
+  );
 }

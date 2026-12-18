@@ -164,17 +164,17 @@ export function EditProfileModal({ address, isOpen, onClose, onSave }: EditProfi
                 className="relative w-full max-w-lg overflow-hidden rounded-3xl bg-midnight-900 border border-white/10 shadow-2xl animate-in zoom-in-95 duration-200 outline-none"
             >
                 {/* Header */}
-                <div className="flex items-center justify-between border-b border-white/10 px-6 py-5">
-                    <div className="flex items-center gap-3">
+                <div className="flex items-center justify-between gap-3 border-b border-white/10 px-6 py-4">
+                    <div className="flex min-w-0 items-center gap-3">
                         <div
-                            className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-500/20 text-brand-400"
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-500/20 text-brand-400"
                             aria-hidden="true"
                         >
                             <Edit3 size={18} />
                         </div>
                         <h2
                             id="edit-profile-title"
-                            className="font-display text-lg font-bold text-white"
+                            className="truncate font-display text-lg font-bold text-white"
                         >
                             Edit Profile
                         </h2>
@@ -183,9 +183,9 @@ export function EditProfileModal({ address, isOpen, onClose, onSave }: EditProfi
                         type="button"
                         onClick={onClose}
                         aria-label="Close edit profile dialog"
-                        className="rounded-full p-1.5 text-white/40 transition-colors hover:bg-white/10 hover:text-white"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white/40 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/60"
                     >
-                        <X size={18} aria-hidden="true" />
+                        <X size={20} aria-hidden="true" />
                     </button>
                 </div>
 

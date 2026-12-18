@@ -23,7 +23,11 @@ import {
   loadWalletProvider,
   clearWalletProvider,
 } from "@/lib/wallet-persistence";
-import { getWalletPreferences } from "@/lib/wallet-preferences";
+import {
+  getWalletPreferences,
+  saveWalletPreferences,
+  type WalletPreferences,
+} from "@/lib/wallet-preferences";
 import { config } from "@/lib/config";
 import type { WalletAdapterError } from "@/lib/wallet-adapter";
 import {
@@ -39,6 +43,16 @@ import {
 } from "@/lib/networkStatus";
 
 export type WalletType = "freighter" | "lobstr" | "magic" | null;
+
+/**
+ * Persistence status for wallet/network preferences.
+ *
+ *   saved   — the last preference change was written to local storage
+ *   pending — a change is queued and not yet confirmed as persisted
+ *   unsaved — the user has changed a preference that has not been persisted
+ *   error   — the last persistence attempt failed
+ */
+export type PreferenceSaveStatus = "saved" | "pending" | "unsaved" | "error";
 
 // ── Unified wallet state ──────────────────────────────────────────────────────
 
@@ -156,6 +170,32 @@ export interface UnifiedWalletState {
    * Returns an unsubscribe function.
    */
   onNetworkChange(cb: (event: NetworkChangeEvent) => void): () => void;
+
+  // ── Preference persistence ────────────────────────────────────────────────
+
+  /**
+   * Current persistence status of wallet/network preferences so the settings
+   * UI can distinguish saved, pending, and unsaved states.
+   */
+  preferenceSaveStatus: PreferenceSaveStatus;
+
+  /**
+   * Persist a partial wallet preference update through the local persistence
+   * layer.  Preference-only changes never trigger a blockchain transaction.
+   * Returns true when the write was confirmed.
+   */
+  updateWalletPreferences(patch: Partial<WalletPreferences>): boolean;
+
+  /**
+   * Mark preferences as having unpersisted local edits (e.g. while a settings
+   * form is dirty) so navigation can warn before discarding them.
+   */
+  markPreferencesUnsaved(): void;
+
+  /**
+   * Clear the unsaved marker after the user discards local edits.
+   */
+  clearUnsavedPreferences(): void;
 }
 
 const WalletContext = createContext<UnifiedWalletState | null>(null);
@@ -183,6 +223,43 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   // change so any in-flight simulation can be detected as stale before signing.
   const draftGenerationRef  = useRef(0);
   const [staleNetworkDraft, setStaleNetworkDraft] = useState(false);
+
+  // ── Preference persistence status ────────────────────────────────────────
+  const [preferenceSaveStatus, setPreferenceSaveStatus] =
+    useState<PreferenceSaveStatus>("saved");
+
+  const updateWalletPreferences = useCallback(
+    (patch: Partial<WalletPreferences>): boolean => {
+      setPreferenceSaveStatus("pending");
+      try {
+        const current = getWalletPreferences();
+        const next: WalletPreferences = { ...current, ...patch };
+        saveWalletPreferences(next);
+        // Confirm the write actually landed in local storage.
+        const persisted = getWalletPreferences();
+        const confirmed = Object.keys(patch).every(
+          (key) =>
+            persisted[key as keyof WalletPreferences] ===
+            next[key as keyof WalletPreferences]
+        );
+        setPreferenceSaveStatus(confirmed ? "saved" : "error");
+        return confirmed;
+      } catch (err) {
+        console.error("Failed to persist wallet preferences:", err);
+        setPreferenceSaveStatus("error");
+        return false;
+      }
+    },
+    []
+  );
+
+  const markPreferencesUnsaved = useCallback(() => {
+    setPreferenceSaveStatus("unsaved");
+  }, []);
+
+  const clearUnsavedPreferences = useCallback(() => {
+    setPreferenceSaveStatus("saved");
+  }, []);
 
   // Subscriber registry for onNetworkChange()
   const networkChangeListenersRef = useRef<Set<(event: NetworkChangeEvent) => void>>(
@@ -493,6 +570,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       invalidateDraft,
       clearStaleDraft,
       onNetworkChange,
+      // Preference persistence
+      preferenceSaveStatus,
+      updateWalletPreferences,
+      markPreferencesUnsaved,
+      clearUnsavedPreferences,
     }),
     [
       walletType,
@@ -526,6 +608,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       invalidateDraft,
       clearStaleDraft,
       onNetworkChange,
+      preferenceSaveStatus,
+      updateWalletPreferences,
+      markPreferencesUnsaved,
+      clearUnsavedPreferences,
     ]
   );
 

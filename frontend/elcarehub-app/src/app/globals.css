@@ -251,6 +251,72 @@
 @layer utilities {
   .text-balance { text-wrap: balance; }
 
+  /* ── Touch target utilities (#1233) ─────────────────────────
+     Enforce a minimum 44x44px hit area (WCAG 2.5.5 / 2.5.8) without
+     shrinking adjacent content. Use on icon controls, inline actions,
+     modal close buttons, pagination and filter chips. */
+  .touch-target {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0.625rem;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    touch-action: manipulation;
+  }
+
+  /* Compact variant for inline icon buttons — keeps the visual glyph
+     small while expanding the tappable area via padding. */
+  .touch-target-sm {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0.5rem;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    touch-action: manipulation;
+  }
+
+  /* Expand the hit area of a visually small control without altering
+     its layout footprint (pseudo-element overlay). */
+  .touch-target-expand {
+    position: relative;
+  }
+  .touch-target-expand::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+  }
+
+  /* Coarse pointers (touch devices): guarantee minimum target size on
+     common interactive controls that don't opt in explicitly. */
+  @media (pointer: coarse) {
+    .touch-target,
+    .touch-target-sm {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    /* Wallet menu, social share, filter, pagination and modal close
+       controls opt in via data attributes or utility classes. */
+    [data-touch-target] {
+      min-width: 44px;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+  }
+
   .animation-delay-100  { animation-delay: 0.1s; }
   .animation-delay-200  { animation-delay: 0.2s; }
   .animation-delay-300  { animation-delay: 0.3s; }
