@@ -5,6 +5,8 @@
 // Signed-out users: watchlist is keyed to "anonymous" session; on wallet
 // connect the anonymous list is NOT merged automatically (privacy-preserving).
 
+import { baseUnitsStringToBigInt, formatAmount as formatCanonicalAmount } from "@/lib/amount";
+
 export type WatchableType = "listing" | "auction" | "collection" | "artist";
 
 export interface WatchedItem {
@@ -240,18 +242,19 @@ export const CATEGORY_PRIORITY: Record<NotificationCategory, NotificationPriorit
   LISTING_PRICE_UPDATED: "LOW",
 };
 
-/** Format a raw stroop amount as a human-readable string */
-function formatAmount(amount: unknown, token?: unknown): string {
+/** Format a raw base-unit amount as a human-readable string using canonical formatting */
+function formatAmount(amount: unknown, tokenSymbol?: unknown): string {
   if (amount == null) return "";
-  const raw = typeof amount === "bigint" ? Number(amount) : Number(String(amount));
-  if (!Number.isFinite(raw) || raw === 0) return "";
-  // XLM has 7 decimal places
-  const formatted = (raw / 1e7).toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 7,
-  });
-  const symbol = typeof token === "string" && token.length > 0 ? " XLM" : " XLM";
-  return `${formatted}${symbol}`;
+  const base =
+    typeof amount === "bigint"
+      ? amount
+      : baseUnitsStringToBigInt(String(amount));
+  if (base === 0n) return "";
+  const symbol =
+    typeof tokenSymbol === "string" && tokenSymbol.trim().length > 0 && tokenSymbol.length <= 12
+      ? tokenSymbol.trim()
+      : "XLM";
+  return formatCanonicalAmount(base, { symbol, decimals: 7 });
 }
 
 /**

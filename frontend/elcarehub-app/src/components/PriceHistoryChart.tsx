@@ -24,18 +24,19 @@ import {
   ChevronUp,
 } from "lucide-react";
 import { PriceHistoryPoint } from "@/lib/indexer";
+import { baseToDecimalString, baseUnitsStringToBigInt, formatAmount } from "@/lib/amount";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+const DEFAULT_HISTORY_TOKEN = { symbol: "XLM", decimals: 7 };
+
 function stroopStringToXlm(s: string): number {
-  const n = Number(s);
-  return Number.isFinite(n) ? n / 10_000_000 : 0;
+  const n = Number(baseToDecimalString(baseUnitsStringToBigInt(s), DEFAULT_HISTORY_TOKEN.decimals));
+  return Number.isFinite(n) ? n : 0;
 }
 
-function formatXlm(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(2)}K`;
-  return n.toLocaleString(undefined, { maximumFractionDigits: 4 });
+function formatBaseUnitsXlm(raw: string): string {
+  return formatAmount(baseUnitsStringToBigInt(raw), DEFAULT_HISTORY_TOKEN);
 }
 
 function formatDate(ts: number): string {
@@ -53,8 +54,8 @@ interface SparklineData {
   fillPath: string;
   dots: Array<{ cx: number; cy: number; price: number; ts: number }>;
   trend: "up" | "down" | "flat";
-  minPrice: number;
-  maxPrice: number;
+  minPriceRaw: string;
+  maxPriceRaw: string;
   firstPrice: number;
   lastPrice: number;
 }
@@ -67,9 +68,16 @@ function buildSparkline(
 ): SparklineData | null {
   if (points.length < 2) return null;
 
+  const basePrices = points.map((p) => baseUnitsStringToBigInt(p.price));
   const prices = points.map((p) => stroopStringToXlm(p.price));
-  const minP = Math.min(...prices);
-  const maxP = Math.max(...prices);
+  let minIdx = 0;
+  let maxIdx = 0;
+  for (let i = 1; i < basePrices.length; i++) {
+    if (basePrices[i] < basePrices[minIdx]) minIdx = i;
+    if (basePrices[i] > basePrices[maxIdx]) maxIdx = i;
+  }
+  const minP = prices[minIdx];
+  const maxP = prices[maxIdx];
   const priceRange = maxP - minP || 1;
 
   const innerW = width - padding * 2;
@@ -107,8 +115,8 @@ function buildSparkline(
     fillPath,
     dots: coords.map((c) => ({ cx: c.x, cy: c.y, price: c.price, ts: c.ts })),
     trend,
-    minPrice: minP,
-    maxPrice: maxP,
+    minPriceRaw: points[minIdx].price,
+    maxPriceRaw: points[maxIdx].price,
     firstPrice,
     lastPrice,
   };
@@ -310,11 +318,11 @@ export function PriceHistoryChart({
           <div className="flex justify-between mt-2">
             <div className="text-[10px] text-white/30 font-mono">
               <span className="text-white/20 mr-1">Low</span>
-              {formatXlm(sparkline.minPrice)} XLM
+              {formatBaseUnitsXlm(sparkline.minPriceRaw)}
             </div>
             <div className="text-[10px] text-white/30 font-mono text-right">
               <span className="text-white/20 mr-1">High</span>
-              {formatXlm(sparkline.maxPrice)} XLM
+              {formatBaseUnitsXlm(sparkline.maxPriceRaw)}
             </div>
           </div>
 
@@ -371,10 +379,10 @@ export function PriceHistoryChart({
                       {formatDate(pt.timestamp)}
                     </td>
                     <td className="py-2 text-right text-white/40 font-mono">
-                      {oldXlm !== null ? `${formatXlm(oldXlm)} XLM` : "—"}
+                      {pt.oldPrice ? formatBaseUnitsXlm(pt.oldPrice) : "—"}
                     </td>
                     <td className="py-2 text-right text-white font-mono font-semibold">
-                      {formatXlm(newXlm)} XLM
+                      {formatBaseUnitsXlm(pt.price)}
                     </td>
                     <td className="py-2 text-right">
                       {delta !== null ? (

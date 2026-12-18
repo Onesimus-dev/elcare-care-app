@@ -7,8 +7,9 @@
 import { useState, useEffect, useCallback } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Listing, stroopsToXlm } from "@/lib/contract";
-import { getTokenConfigByAddress, DEFAULT_TOKEN, baseUnitsToDisplay } from "@/config/tokens";
+import { Listing } from "@/lib/contract";
+import { getTokenConfigByAddress, DEFAULT_TOKEN } from "@/config/tokens";
+import { formatAmount } from "@/lib/amount";
 import { buildExpectedBuyArtworkIntent } from "@/lib/tx-intent";
 import { ArtworkMetadata, fetchMetadata } from "@/lib/ipfs";
 import { useWalletContext } from "@/context/WalletContext";
@@ -327,9 +328,8 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
           {(() => {
             const tokenConfig = listing.token ? getTokenConfigByAddress(listing.token) : undefined;
             const decimals = tokenConfig?.decimals ?? 7;
-            const formattedAmount = baseUnitsToDisplay(listing.price, decimals);
             const tokenSymbol = tokenConfig?.symbol ?? (listing.currency || (listing.token ? "UNKNOWN" : DEFAULT_TOKEN.symbol));
-            const displayStr = `${formattedAmount} ${tokenSymbol}`;
+            const displayStr = formatAmount(listing.price, { symbol: tokenSymbol, decimals });
 
             return (
               <div className="flex items-center gap-1.5 text-brand-600">

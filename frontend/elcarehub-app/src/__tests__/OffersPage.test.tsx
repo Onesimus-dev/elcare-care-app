@@ -256,7 +256,7 @@ describe('OffersPage', () => {
     expect(expiryEl.textContent).toContain('No expiry');
   });
 
-  it('withdraw button calls withdraw and triggers refresh', async () => {
+  it('withdraw button opens confirmation modal, then calls withdraw and triggers refresh on confirm', async () => {
     mockWithdraw.mockResolvedValueOnce(true);
     const offers = [makeOffer(30, { status: 'Pending' })];
 
@@ -273,8 +273,37 @@ describe('OffersPage', () => {
     const btn = screen.getByTestId('withdraw-btn-30');
     await user.click(btn);
 
+    expect(screen.getByTestId('admin-confirmation-modal')).toBeInTheDocument();
+    expect(screen.getByTestId('confirmation-affected-resource')).toHaveTextContent(/Offer #30/i);
+    expect(mockWithdraw).not.toHaveBeenCalled();
+
+    await user.click(screen.getByTestId('confirmation-confirm-btn'));
+
     await waitFor(() => expect(mockWithdraw).toHaveBeenCalledWith(30));
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+  });
+
+  it('keeps withdraw confirmation copy visible when wallet signing is cancelled (Issue #1249)', async () => {
+    mockWithdraw.mockResolvedValueOnce(false);
+    const offers = [makeOffer(32, { status: 'Pending' })];
+
+    mockUseOffererOffers.mockReturnValue({
+      offers,
+      isLoading: false,
+      error: null,
+      refresh: mockRefresh,
+    });
+
+    const user = userEvent.setup();
+    render(<OffersPage />);
+
+    await user.click(screen.getByTestId('withdraw-btn-32'));
+    await user.click(screen.getByTestId('confirmation-confirm-btn'));
+
+    await waitFor(() => expect(mockWithdraw).toHaveBeenCalledWith(32));
+    expect(screen.getByTestId('admin-confirmation-modal')).toBeInTheDocument();
+    expect(screen.getByTestId('confirmation-wallet-note')).toHaveTextContent(/remains pending/i);
+    expect(screen.getByRole('button', { name: 'Keep Offer' })).toBeInTheDocument();
   });
 
   it('does not show withdraw button for non-Pending offers', () => {
