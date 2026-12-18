@@ -284,9 +284,9 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
           href={`/listings/${listing.listing_id}`}
           className="rounded focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2"
         >
-          <h3 className="truncate text-base font-semibold text-gray-900 hover:text-brand-600 transition-colors">
+          <h2 className="truncate text-base font-semibold text-gray-900 hover:text-brand-600 transition-colors">
             {metadata?.title ?? `Artwork #${listing.listing_id}`}
-          </h3>
+          </h2>
         </Link>
 
         {metadata?.description && (

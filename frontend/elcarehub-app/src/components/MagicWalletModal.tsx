@@ -108,9 +108,9 @@ export function MagicWalletModal({ isOpen, onClose }: MagicWalletModalProps) {
 
                 {/* Header */}
                 <div className="flex items-center justify-between p-6 pb-0">
-                    <h2 id={titleId} className="font-display text-2xl font-bold text-midnight-900">
+                    <h1 id={titleId} className="font-display text-2xl font-bold text-midnight-900">
                         Magic <span className="text-brand-500">Wallet</span>
-                    </h2>
+                    </h1>
                     <button
                         type="button"
                         onClick={onClose}
@@ -133,7 +133,7 @@ export function MagicWalletModal({ isOpen, onClose }: MagicWalletModalProps) {
                                 <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-mint-100 text-mint-600 scale-110" aria-hidden="true">
                                     <CheckCircle2 size={32} />
                                 </div>
-                                <h3 className="font-display font-bold text-midnight-900 text-xl">Success!</h3>
+                                <h2 className="font-display font-bold text-midnight-900 text-xl">Success!</h2>
                                 <p className="mt-2 text-sm text-mint-800">
                                     Your Magic wallet is ready.
                                 </p>

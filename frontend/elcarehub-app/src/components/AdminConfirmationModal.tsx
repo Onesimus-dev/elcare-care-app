@@ -75,7 +75,7 @@ export function AdminConfirmationModal({
             <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${iconClasses[confirmVariant]}`} aria-hidden="true">
               <ShieldAlert className="h-6 w-6" />
             </div>
-            <h3 id={titleId} className="font-display text-xl font-bold text-midnight-950">{title}</h3>
+            <h2 id={titleId} className="font-display text-xl font-bold text-midnight-950">{title}</h2>
           </div>
           <button
             type="button"
