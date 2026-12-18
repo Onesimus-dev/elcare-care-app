@@ -137,7 +137,8 @@ Two links from here reach any guide, runbook, or policy in the repository.
 | Document | What it covers |
 |---|---|
 | [docs/event-schema-reference.md](event-schema-reference.md) | Canonical on-chain event type schemas |
-| [docs/sse-protocol.md](sse-protocol.md) | SSE wire protocol and reconnect behavior |
+| [docs/sse-protocol.md](sse-protocol.md) | SSE wire protocol, connection guide, `RealtimeHub`, stream IDs, and reconnect behavior |
+| [docs/guides/search-query-limits.md](guides/search-query-limits.md) | Search query limits, sanitization, ranking, pagination, and safe examples |
 | [docs/api-versioning-policy.md](api-versioning-policy.md) | REST API versioning contract |
 | [docs/payment-tokens.md](payment-tokens.md) | Whitelisted payment token addresses per network |
 | [docs/guides/payment-tokens.md](guides/payment-tokens.md) | Payment token onboarding and removal guide |
