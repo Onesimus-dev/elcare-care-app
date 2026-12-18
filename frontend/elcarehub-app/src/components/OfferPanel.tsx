@@ -102,6 +102,16 @@ function MakeOfferModal({
   const [success, setSuccess] = useState(false);
   const amountErrorId = `${titleId}-amount-error`;
 
+  // Keep the focused field visible when the virtual keyboard shrinks the
+  // viewport (mobile Safari/Chrome do not always scroll the dialog body).
+  const handleFieldFocus = useCallback((e: React.FocusEvent<HTMLElement>) => {
+    const target = e.currentTarget;
+    // Defer so the keyboard-driven resize has settled before scrolling.
+    window.setTimeout(() => {
+      target.scrollIntoView({ block: "center", behavior: "smooth" });
+    }, 250);
+  }, []);
+
   const statusMessage = isSubmitting
     ? t("offer_pending_status")
     : success
@@ -164,7 +174,7 @@ function MakeOfferModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-midnight-950/80 backdrop-blur-sm"
@@ -179,12 +189,12 @@ function MakeOfferModal({
         aria-describedby={descriptionId}
         data-testid="make-offer-modal"
         tabIndex={-1}
-        className="relative w-full max-w-md overflow-hidden rounded-3xl bg-midnight-900 border border-white/10 shadow-2xl outline-none animate-scale-in"
+        className="relative flex max-h-[calc(100dvh-1rem)] w-full max-w-md flex-col overflow-hidden rounded-3xl bg-midnight-900 border border-white/10 shadow-2xl outline-none animate-scale-in"
       >
         <StatusAnnouncer message={statusMessage} politeness={statusPoliteness} />
 
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/5 p-6">
+        <div className="flex shrink-0 items-center justify-between border-b border-white/5 p-4 sm:p-6">
           <div>
             <h2 id={titleId} className="text-lg font-bold text-white font-display">
               Make an Offer
@@ -204,7 +214,8 @@ function MakeOfferModal({
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 sm:space-y-5 sm:p-6">
           {/* Amount input */}
           <div className="space-y-2">
             <label
@@ -222,6 +233,7 @@ function MakeOfferModal({
               placeholder="e.g. 50"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
+              onFocus={handleFieldFocus}
               required
               aria-invalid={!!(localError || error)}
               aria-describedby={localError || error ? amountErrorId : undefined}
@@ -277,6 +289,7 @@ function MakeOfferModal({
                 type="date"
                 value={expiryDate}
                 onChange={(e) => setExpiryDate(e.target.value)}
+                onFocus={handleFieldFocus}
                 min={new Date(Date.now() + 86400_000).toISOString().split("T")[0]}
                 className="w-full rounded-2xl bg-white/5 border border-white/10 px-5 py-4 text-white font-bold focus:outline-none focus:border-brand-500 transition [color-scheme:dark]"
               />
@@ -312,12 +325,15 @@ function MakeOfferModal({
             </div>
           )}
 
-          {/* Submit */}
+          </div>
+
+          {/* Submit — pinned outside the scroll area so it stays reachable */}
+          <div className="shrink-0 border-t border-white/5 bg-midnight-900 p-4 sm:p-6">
           <button
             type="submit"
             data-testid="offer-submit-btn"
             disabled={isSubmitting || success}
-            className="w-full flex items-center justify-center gap-2 rounded-2xl bg-brand-500 hover:bg-brand-600 py-5 text-sm font-bold text-white shadow-xl shadow-brand-500/20 transition-all disabled:opacity-50"
+            className="w-full flex items-center justify-center gap-2 rounded-2xl bg-brand-500 hover:bg-brand-600 py-4 sm:py-5 text-sm font-bold text-white shadow-xl shadow-brand-500/20 transition-all disabled:opacity-50"
           >
             {isSubmitting ? (
               <>
@@ -336,6 +352,7 @@ function MakeOfferModal({
               </>
             )}
           </button>
+          </div>
         </form>
       </div>
     </div>

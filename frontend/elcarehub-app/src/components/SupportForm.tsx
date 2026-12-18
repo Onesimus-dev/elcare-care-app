@@ -67,6 +67,7 @@ function deriveResourceId(ctx?: SupportFormContext): string {
 export function SupportForm({ context, onSubmitted, className = '' }: SupportFormProps) {
   const formId = useId();
   const confirmRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   const [form, setForm] = useState<SupportFormInput>({
     ...EMPTY_FORM,
@@ -118,6 +119,13 @@ export function SupportForm({ context, onSubmitted, className = '' }: SupportFor
     }
   }, [form, onSubmitted]);
 
+  const handleFocus = useCallback((e: React.FocusEvent<HTMLFormElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (!target || typeof target.scrollIntoView !== 'function') return;
+    // Keep the focused control visible above the virtual keyboard on short viewports.
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, []);
+
   const selectedMeta = form.category ? SUPPORT_CATEGORIES[form.category as SupportCategory] : null;
 
   // ── Confirmation screen ──────────────────────────────────────────────────
@@ -126,17 +134,17 @@ export function SupportForm({ context, onSubmitted, className = '' }: SupportFor
       <div
         ref={confirmRef}
         tabIndex={-1}
-        className={`rounded-2xl bg-green-50 border border-green-200 p-6 space-y-3 outline-none ${className}`}
+        className={`max-w-full overflow-x-hidden break-words rounded-2xl bg-green-50 border border-green-200 p-4 sm:p-6 space-y-3 outline-none ${className}`}
         role="status"
         aria-live="polite"
         data-testid="support-confirmation"
       >
-        <div className="flex items-center gap-3">
-          <CheckCircle2 className="text-green-600 shrink-0" size={24} aria-hidden="true" />
-          <h2 className="text-lg font-bold text-green-900">Report submitted</h2>
+        <div className="flex items-start gap-3">
+          <CheckCircle2 className="text-green-600 shrink-0 mt-0.5" size={24} aria-hidden="true" />
+          <h2 className="text-base sm:text-lg font-bold text-green-900 break-words">Report submitted</h2>
         </div>
-        <p className="text-sm text-green-800">
-          Your report ID is <strong className="font-mono">{reportId}</strong>. Keep this for follow-up.
+        <p className="text-sm text-green-800 break-words">
+          Your report ID is <strong className="font-mono break-all">{reportId}</strong>. Keep this for follow-up.
         </p>
         {slaHours != null && (
           <p className="text-sm text-green-700">
@@ -157,10 +165,12 @@ export function SupportForm({ context, onSubmitted, className = '' }: SupportFor
 
   return (
     <form
+      ref={formRef}
       id={`${formId}-form`}
       onSubmit={handleSubmit}
+      onFocus={handleFocus}
       noValidate
-      className={`space-y-5 ${className}`}
+      className={`max-w-full space-y-5 overflow-x-hidden ${className}`}
       data-testid="support-form"
       aria-label="Submit a support report"
     >
@@ -198,7 +208,7 @@ export function SupportForm({ context, onSubmitted, className = '' }: SupportFor
           aria-required="true"
           aria-invalid={!!errors.category}
           aria-describedby={errors.category ? `${formId}-category-err` : undefined}
-          className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 aria-[invalid=true]:border-red-400 bg-white"
+          className="w-full min-w-0 max-w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 aria-[invalid=true]:border-red-400 bg-white"
           data-testid="support-category-select"
         >
           <option value="">— Select a category —</option>
@@ -239,7 +249,7 @@ export function SupportForm({ context, onSubmitted, className = '' }: SupportFor
           aria-required={selectedMeta?.requiredEvidence.includes('resource_id') ?? false}
           aria-invalid={!!errors.resourceId}
           aria-describedby={errors.resourceId ? `${formId}-resource-err` : undefined}
-          className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 aria-[invalid=true]:border-red-400"
+          className="w-full min-w-0 max-w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 aria-[invalid=true]:border-red-400"
           data-testid="support-resource-id"
         />
         {errors.resourceId && (
@@ -265,7 +275,7 @@ export function SupportForm({ context, onSubmitted, className = '' }: SupportFor
           aria-required={selectedMeta?.requiredEvidence.includes('transaction_hash') ?? false}
           aria-invalid={!!errors.transactionHash}
           aria-describedby={errors.transactionHash ? `${formId}-txhash-err` : `${formId}-txhash-hint`}
-          className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-mono focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 aria-[invalid=true]:border-red-400"
+          className="w-full min-w-0 max-w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-mono focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 aria-[invalid=true]:border-red-400"
           data-testid="support-tx-hash"
         />
         <p id={`${formId}-txhash-hint`} className="text-xs text-gray-400">
@@ -293,7 +303,7 @@ export function SupportForm({ context, onSubmitted, className = '' }: SupportFor
           aria-required={selectedMeta?.requiredEvidence.includes('ipfs_cid') ?? false}
           aria-invalid={!!errors.ipfsCid}
           aria-describedby={errors.ipfsCid ? `${formId}-cid-err` : undefined}
-          className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-mono focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 aria-[invalid=true]:border-red-400"
+          className="w-full min-w-0 max-w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-mono focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 aria-[invalid=true]:border-red-400"
           data-testid="support-ipfs-cid"
         />
         {errors.ipfsCid && (
@@ -314,7 +324,7 @@ export function SupportForm({ context, onSubmitted, className = '' }: SupportFor
           placeholder="https://…"
           aria-invalid={!!errors.screenshotUrl}
           aria-describedby={errors.screenshotUrl ? `${formId}-screenshot-err` : `${formId}-screenshot-hint`}
-          className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 aria-[invalid=true]:border-red-400"
+          className="w-full min-w-0 max-w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 aria-[invalid=true]:border-red-400"
           data-testid="support-screenshot-url"
         />
         <p id={`${formId}-screenshot-hint`} className="text-xs text-gray-400">
@@ -341,7 +351,7 @@ export function SupportForm({ context, onSubmitted, className = '' }: SupportFor
           aria-invalid={!!errors.description}
           aria-describedby={`${formId}-desc-hint${errors.description ? ` ${formId}-desc-err` : ''}`}
           placeholder="Describe the issue clearly. Do NOT include private keys, seed phrases, or passwords."
-          className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 aria-[invalid=true]:border-red-400 resize-y"
+          className="w-full min-w-0 max-w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 aria-[invalid=true]:border-red-400 resize-y"
           data-testid="support-description"
         />
         <p id={`${formId}-desc-hint`} className="text-xs text-gray-400">
@@ -366,7 +376,7 @@ export function SupportForm({ context, onSubmitted, className = '' }: SupportFor
           maxLength={56}
           aria-invalid={!!errors.reporterAddress}
           aria-describedby={`${formId}-addr-hint${errors.reporterAddress ? ` ${formId}-addr-err` : ''}`}
-          className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-mono focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 aria-[invalid=true]:border-red-400"
+          className="w-full min-w-0 max-w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-mono focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 aria-[invalid=true]:border-red-400"
           data-testid="support-reporter-address"
         />
         <p id={`${formId}-addr-hint`} className="text-xs text-gray-400">
@@ -377,21 +387,23 @@ export function SupportForm({ context, onSubmitted, className = '' }: SupportFor
         )}
       </div>
 
-      {/* Submit */}
-      <button
-        type="submit"
-        disabled={submitting}
-        className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-500 py-4 font-bold text-white shadow-lg shadow-brand-500/20 hover:bg-brand-600 transition-all disabled:opacity-50"
-        data-testid="support-submit-button"
-      >
-        {submitting ? (
-          <><Loader2 size={18} className="animate-spin" aria-hidden="true" />Submitting…</>
-        ) : (
-          'Submit Report'
-        )}
-      </button>
+      {/* Submit — sticky so it stays reachable on short mobile viewports */}
+      <div className="sticky bottom-0 z-10 -mx-1 bg-white/95 px-1 pb-2 pt-2 backdrop-blur supports-[backdrop-filter]:bg-white/80">
+        <button
+          type="submit"
+          disabled={submitting}
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-3 py-3.5 sm:py-4 text-sm sm:text-base font-bold text-white shadow-lg shadow-brand-500/20 hover:bg-brand-600 transition-all disabled:opacity-50"
+          data-testid="support-submit-button"
+        >
+          {submitting ? (
+            <><Loader2 size={18} className="animate-spin" aria-hidden="true" />Submitting…</>
+          ) : (
+            'Submit Report'
+          )}
+        </button>
+      </div>
 
-      <p className="text-xs text-center text-gray-400">
+      <p className="text-xs text-center text-gray-400 break-words">
         By submitting you agree to our{' '}
         <a href="/privacy" className="underline hover:text-gray-600">Privacy Policy</a>.
         We store report metadata but never your private keys or seed phrases.

@@ -7,6 +7,7 @@
 import { useState, useEffect } from "react";
 import { useWalletContext } from "@/context/WalletContext";
 import { getLocalePreferences, setLocalePreferences } from "@/lib/format";
+import { useLocale } from "@/context/LocaleContext";
 import {
   Settings,
   Wallet,
@@ -62,6 +63,7 @@ export default function SettingsPage() {
     networkPassphrase,
     status 
   } = useWalletContext();
+  const { t, locale } = useLocale();
 
   // Derive a human-readable network name from the passphrase
   const network = networkPassphrase?.includes('Test SDF')
@@ -101,6 +103,11 @@ export default function SettingsPage() {
     currency: 'XLM'
   });
 
+  // Keep the language selector in sync when the active locale changes elsewhere.
+  useEffect(() => {
+    setSettings(prev => (prev.language === locale ? prev : { ...prev, language: locale }));
+  }, [locale]);
+
   // Load wallet preferences on mount
   useEffect(() => {
     const { getWalletPreferences } = require('@/lib/wallet-preferences');
@@ -126,10 +133,10 @@ export default function SettingsPage() {
         headers: { "x-wallet-address": publicKey },
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.error ?? "Failed to load privacy requests.");
+      if (!res.ok) throw new Error(data?.error ?? t("settings.privacy.loadError"));
       setPrivacyRequests(Array.isArray(data) ? data : []);
     } catch (err) {
-      setPrivacyError(err instanceof Error ? err.message : "Failed to load privacy requests.");
+      setPrivacyError(err instanceof Error ? err.message : t("settings.privacy.loadError"));
     } finally {
       setPrivacyLoading(false);
     }
@@ -146,14 +153,7 @@ export default function SettingsPage() {
 
   const submitPrivacyRequest = async (type: PrivacyRequestType) => {
     if (!publicKey) return;
-    if (
-      type === "DELETION" &&
-      !window.confirm(
-        "This will delete eligible off-chain data linked to your wallet. " +
-          "Canonical blockchain records (listings, auctions, offers, bids, royalties) " +
-          "cannot be deleted and will be reported as retained. Continue?"
-      )
-    ) {
+    if (type === "DELETION" && !window.confirm(t("settings.privacy.deletionConfirm"))) {
       return;
     }
     setPrivacyActionPending(type);
@@ -168,10 +168,10 @@ export default function SettingsPage() {
         body: JSON.stringify({ type }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.error ?? `Failed to submit ${type.toLowerCase()} request.`);
+      if (!res.ok) throw new Error(data?.error ?? t("settings.privacy.submitError"));
       await loadPrivacyRequests();
     } catch (err) {
-      setPrivacyError(err instanceof Error ? err.message : "Request failed.");
+      setPrivacyError(err instanceof Error ? err.message : t("settings.privacy.requestFailed"));
     } finally {
       setPrivacyActionPending(null);
     }
@@ -207,6 +207,11 @@ export default function SettingsPage() {
     setTimeout(() => setSaved(false), 2000);
   };
 
+  const handleLanguageChange = (nextLocale: string) => {
+    setSettings(prev => ({ ...prev, language: nextLocale }));
+    setLocalePreferences({ locale: nextLocale, timeZone: settings.timeZone });
+  };
+
   const handleNetworkSwitch = async (newNetwork: string) => {
     // Network switching is handled by the wallet extension (Freighter).
     // Here we just update local preference state.
@@ -215,16 +220,16 @@ export default function SettingsPage() {
   };
 
   const networks = [
-    { id: 'public', name: 'Stellar Public Network', description: 'Main network for real transactions' },
-    { id: 'testnet', name: 'Stellar Testnet', description: 'Test network for development' },
-    { id: 'futurenet', name: 'Stellar Futurenet', description: 'Future test network' }
+    { id: 'public', name: t("settings.network.public.name"), description: t("settings.network.public.description") },
+    { id: 'testnet', name: t("settings.network.testnet.name"), description: t("settings.network.testnet.description") },
+    { id: 'futurenet', name: t("settings.network.futurenet.name"), description: t("settings.network.futurenet.description") }
   ];
 
   const currencies = [
-    { code: 'XLM', name: 'Stellar Lumens' },
-    { code: 'USD', name: 'US Dollar' },
-    { code: 'EUR', name: 'Euro' },
-    { code: 'NGN', name: 'Nigerian Naira' }
+    { code: 'XLM', name: t("settings.currency.xlm") },
+    { code: 'USD', name: t("settings.currency.usd") },
+    { code: 'EUR', name: t("settings.currency.eur") },
+    { code: 'NGN', name: t("settings.currency.ngn") }
   ];
 
   const languages = [
@@ -266,13 +271,13 @@ export default function SettingsPage() {
         <div className="mx-auto max-w-4xl px-4 sm:px-6">
           <div className="text-center py-20">
             <Wallet className="mx-auto h-16 w-16 text-brand-400 mb-4" />
-            <h1 className="text-2xl font-bold text-white mb-2">Connect Your Wallet</h1>
-            <p className="text-gray-400 mb-6">You need to connect your wallet to access settings</p>
+            <h1 className="text-2xl font-bold text-white mb-2">{t("settings.connectWallet.title")}</h1>
+            <p className="text-gray-400 mb-6">{t("settings.connectWallet.description")}</p>
             <button
               onClick={() => window.location.href = '/'}
               className="inline-flex items-center gap-2 rounded-xl bg-brand-500 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-brand-500/25 hover:bg-brand-600"
             >
-              Connect Wallet
+              {t("settings.connectWallet.button")}
             </button>
           </div>
         </div>
@@ -287,9 +292,9 @@ export default function SettingsPage() {
         <div className="mb-8">
           <div className="flex items-center gap-3 mb-2">
             <Settings className="h-6 w-6 text-brand-400" />
-            <h1 className="text-3xl font-bold text-white">Settings</h1>
+            <h1 className="text-3xl font-bold text-white">{t("settings.title")}</h1>
           </div>
-          <p className="text-gray-400">Manage your wallet, network, and application preferences</p>
+          <p className="text-gray-400">{t("settings.subtitle")}</p>
         </div>
 
         {/* Network Status Card */}
@@ -297,19 +302,19 @@ export default function SettingsPage() {
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-3">
               <Network className="h-5 w-5 text-brand-400" />
-              <h2 className="text-lg font-semibold text-white">Network Status</h2>
+              <h2 className="text-lg font-semibold text-white">{t("settings.networkStatus.title")}</h2>
             </div>
             {isWrongNetwork && (
               <span className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-terracotta-500/20 border border-terracotta-500/30 text-xs font-semibold text-terracotta-400">
                 <AlertTriangle className="h-3 w-3" />
-                Wrong Network
+                {t("settings.networkStatus.wrongNetwork")}
               </span>
             )}
           </div>
           
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">Current Network</label>
+              <label className="block text-sm font-medium text-gray-300 mb-2">{t("settings.networkStatus.currentNetwork")}</label>
               <div className="grid grid-cols-1 gap-2">
                 {networks.map((net) => (
                   <button
@@ -333,8 +338,8 @@ export default function SettingsPage() {
 
             <div className="flex items-center justify-between p-3 rounded-lg bg-white/5 border border-white/10">
               <div>
-                <div className="font-medium text-white">Auto-switch Network</div>
-                <div className="text-xs text-gray-400">Automatically switch to the correct network</div>
+                <div className="font-medium text-white">{t("settings.networkStatus.autoSwitch")}</div>
+                <div className="text-xs text-gray-400">{t("settings.networkStatus.autoSwitchDescription")}</div>
               </div>
               <button
                 onClick={() => setSettings(prev => ({ ...prev, autoSwitchNetwork: !prev.autoSwitchNetwork }))}
@@ -356,14 +361,14 @@ export default function SettingsPage() {
         <div className="bg-midnight-900 rounded-xl border border-white/5 p-6 mb-6">
           <div className="flex items-center gap-3 mb-4">
             <Wallet className="h-5 w-5 text-brand-400" />
-            <h2 className="text-lg font-semibold text-white">Wallet Settings</h2>
+            <h2 className="text-lg font-semibold text-white">{t("settings.wallet.title")}</h2>
           </div>
           
           <div className="space-y-4">
             <div className="flex items-center justify-between p-3 rounded-lg bg-white/5 border border-white/10">
               <div>
-                <div className="font-medium text-white">Show Balance</div>
-                <div className="text-xs text-gray-400">Display your wallet balance in the interface</div>
+                <div className="font-medium text-white">{t("settings.wallet.showBalance")}</div>
+                <div className="text-xs text-gray-400">{t("settings.wallet.showBalanceDescription")}</div>
               </div>
               <button
                 onClick={() => setSettings(prev => ({ ...prev, showBalance: !prev.showBalance }))}
@@ -381,8 +386,8 @@ export default function SettingsPage() {
 
             <div className="flex items-center justify-between p-3 rounded-lg bg-white/5 border border-white/10">
               <div>
-                <div className="font-medium text-white">Transaction History</div>
-                <div className="text-xs text-gray-400">Show your recent transactions</div>
+                <div className="font-medium text-white">{t("settings.wallet.transactionHistory")}</div>
+                <div className="text-xs text-gray-400">{t("settings.wallet.transactionHistoryDescription")}</div>
               </div>
               <button
                 onClick={() => setSettings(prev => ({ ...prev, showTransactionHistory: !prev.showTransactionHistory }))}
@@ -400,8 +405,8 @@ export default function SettingsPage() {
 
             <div className="flex items-center justify-between p-3 rounded-lg bg-white/5 border border-white/10">
               <div>
-                <div className="font-medium text-white">Confirm Transactions</div>
-                <div className="text-xs text-gray-400">Require confirmation for all transactions</div>
+                <div className="font-medium text-white">{t("settings.wallet.confirmTransactions")}</div>
+                <div className="text-xs text-gray-400">{t("settings.wallet.confirmTransactionsDescription")}</div>
               </div>
               <button
                 onClick={() => setSettings(prev => ({ ...prev, confirmTransactions: !prev.confirmTransactions }))}
@@ -423,14 +428,14 @@ export default function SettingsPage() {
         <div className="bg-midnight-900 rounded-xl border border-white/5 p-6 mb-6">
           <div className="flex items-center gap-3 mb-4">
             <Bell className="h-5 w-5 text-brand-400" />
-            <h2 className="text-lg font-semibold text-white">Notifications</h2>
+            <h2 className="text-lg font-semibold text-white">{t("settings.notifications.title")}</h2>
           </div>
           
           <div className="space-y-4">
             <div className="flex items-center justify-between p-3 rounded-lg bg-white/5 border border-white/10">
               <div>
-                <div className="font-medium text-white">Price Alerts</div>
-                <div className="text-xs text-gray-400">Get notified when prices change</div>
+                <div className="font-medium text-white">{t("settings.notifications.priceAlerts")}</div>
+                <div className="text-xs text-gray-400">{t("settings.notifications.priceAlertsDescription")}</div>
               </div>
               <button
                 onClick={() => setSettings(prev => ({ ...prev, priceAlerts: !prev.priceAlerts }))}
@@ -448,8 +453,8 @@ export default function SettingsPage() {
 
             <div className="flex items-center justify-between p-3 rounded-lg bg-white/5 border border-white/10">
               <div>
-                <div className="font-medium text-white">Offer Updates</div>
-                <div className="text-xs text-gray-400">Notifications for new offers and responses</div>
+                <div className="font-medium text-white">{t("settings.notifications.offerUpdates")}</div>
+                <div className="text-xs text-gray-400">{t("settings.notifications.offerUpdatesDescription")}</div>
               </div>
               <button
                 onClick={() => setSettings(prev => ({ ...prev, offerUpdates: !prev.offerUpdates }))}
@@ -467,8 +472,8 @@ export default function SettingsPage() {
 
             <div className="flex items-center justify-between p-3 rounded-lg bg-white/5 border border-white/10">
               <div>
-                <div className="font-medium text-white">Auction Endings</div>
-                <div className="text-xs text-gray-400">Alert when auctions are about to end</div>
+                <div className="font-medium text-white">{t("settings.notifications.auctionEndings")}</div>
+                <div className="text-xs text-gray-400">{t("settings.notifications.auctionEndingsDescription")}</div>
               </div>
               <button
                 onClick={() => setSettings(prev => ({ ...prev, auctionEndings: !prev.auctionEndings }))}
@@ -490,15 +495,15 @@ export default function SettingsPage() {
         <div className="bg-midnight-900 rounded-xl border border-white/5 p-6 mb-6">
           <div className="flex items-center gap-3 mb-4">
             <Eye className="h-5 w-5 text-brand-400" />
-            <h2 className="text-lg font-semibold text-white">Display Preferences</h2>
+            <h2 className="text-lg font-semibold text-white">{t("settings.display.title")}</h2>
           </div>
           
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">Language / Locale</label>
+              <label className="block text-sm font-medium text-gray-300 mb-2">{t("settings.display.language")}</label>
               <select
                 value={settings.language}
-                onChange={(e) => setSettings(prev => ({ ...prev, language: e.target.value }))}
+                onChange={(e) => handleLanguageChange(e.target.value)}
                 className="w-full px-3 py-2 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
               >
                 {languages.map((lang) => (
@@ -508,12 +513,12 @@ export default function SettingsPage() {
                 ))}
               </select>
               <p className="text-xs text-gray-500 mt-1">
-                Locale affects date and number formatting only. Financial base units and asset amounts are not affected.
+                {t("settings.display.languageDescription")}
               </p>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">Time Zone</label>
+              <label className="block text-sm font-medium text-gray-300 mb-2">{t("settings.display.timeZone")}</label>
               <select
                 value={settings.timeZone}
                 onChange={(e) => setSettings(prev => ({ ...prev, timeZone: e.target.value }))}
@@ -526,12 +531,12 @@ export default function SettingsPage() {
                 ))}
               </select>
               <p className="text-xs text-gray-500 mt-1">
-                Dates and times are shown in your selected zone. Ledger times always display their UTC offset so you can trace them back to on-chain data.
+                {t("settings.display.timeZoneDescription")}
               </p>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">Display Currency</label>
+              <label className="block text-sm font-medium text-gray-300 mb-2">{t("settings.display.currency")}</label>
               <select
                 value={settings.currency}
                 onChange={(e) => setSettings(prev => ({ ...prev, currency: e.target.value }))}
@@ -551,15 +556,15 @@ export default function SettingsPage() {
         <div className="bg-midnight-900 rounded-xl border border-white/5 p-6 mb-6">
           <div className="flex items-center gap-3 mb-4">
             <Shield className="h-5 w-5 text-brand-400" />
-            <h2 className="text-lg font-semibold text-white">Privacy</h2>
+            <h2 className="text-lg font-semibold text-white">{t("settings.privacy.title")}</h2>
           </div>
           
           <div className="space-y-4">
             <div className="flex items-center justify-between p-3 rounded-lg bg-white/5 border border-white/10">
               <div>
-                <div className="font-medium text-white">Remember Wallet</div>
+                <div className="font-medium text-white">{t("settings.privacy.rememberWallet")}</div>
                 <div className="text-xs text-gray-400">
-                  Keep your wallet connection when you close the browser. Disable this to log out on browser close.
+                  {t("settings.privacy.rememberWalletDescription")}
                 </div>
               </div>
               <button
@@ -578,8 +583,8 @@ export default function SettingsPage() {
 
             <div className="flex items-center justify-between p-3 rounded-lg bg-white/5 border border-white/10">
               <div>
-                <div className="font-medium text-white">Public Profile</div>
-                <div className="text-xs text-gray-400">Make your profile visible to other users</div>
+                <div className="font-medium text-white">{t("settings.privacy.publicProfile")}</div>
+                <div className="text-xs text-gray-400">{t("settings.privacy.publicProfileDescription")}</div>
               </div>
               <button
                 onClick={() => setSettings(prev => ({ ...prev, showProfilePublicly: !prev.showProfilePublicly }))}
@@ -597,8 +602,8 @@ export default function SettingsPage() {
 
             <div className="flex items-center justify-between p-3 rounded-lg bg-white/5 border border-white/10">
               <div>
-                <div className="font-medium text-white">Share Activity Data</div>
-                <div className="text-xs text-gray-400">Help improve the app by sharing usage data</div>
+                <div className="font-medium text-white">{t("settings.privacy.shareActivityData")}</div>
+                <div className="text-xs text-gray-400">{t("settings.privacy.shareActivityDataDescription")}</div>
               </div>
               <button
                 onClick={() => setSettings(prev => ({ ...prev, shareActivityData: !prev.shareActivityData }))}
@@ -618,10 +623,8 @@ export default function SettingsPage() {
               <div className="flex gap-2">
                 <Info className="h-4 w-4 text-brand-400 flex-shrink-0 mt-0.5" />
                 <div className="text-xs text-gray-400 leading-relaxed">
-                  <strong className="text-white">Wallet Privacy:</strong> Your wallet address is pseudonymous and public on the blockchain. 
-                  When "Remember Wallet" is enabled, your wallet connector type is stored locally. 
-                  When disabled, your session clears when you close your browser. 
-                  Your private keys are never stored by ElcareHub — they stay in your wallet extension.
+                  <strong className="text-white">{t("settings.privacy.walletPrivacyTitle")}</strong>{" "}
+                  {t("settings.privacy.walletPrivacyBody")}
                 </div>
               </div>
             </div>
@@ -632,18 +635,15 @@ export default function SettingsPage() {
         <div className="bg-midnight-900 rounded-xl border border-white/5 p-6 mb-6">
           <div className="flex items-center gap-3 mb-4">
             <FileJson className="h-5 w-5 text-brand-400" />
-            <h2 className="text-lg font-semibold text-white">Data &amp; Privacy Controls</h2>
+            <h2 className="text-lg font-semibold text-white">{t("settings.privacyControls.title")}</h2>
           </div>
 
           <p className="text-xs text-gray-400 mb-4 leading-relaxed">
-            Request an export of the off-chain application data linked to your wallet, or
-            request deletion of the parts we can remove. Blockchain transactions and
-            IPFS-pinned metadata are public and permanent and cannot be deleted by us or
-            anyone else — see the{" "}
+            {t("settings.privacyControls.description")}{" "}
             <a href="/privacy" className="text-brand-400 hover:underline">
-              Privacy Policy
+              {t("settings.privacyControls.policyLink")}
             </a>{" "}
-            for the full data inventory and retention rules.
+            {t("settings.privacyControls.descriptionSuffix")}
           </p>
 
           <div className="flex flex-col sm:flex-row gap-3 mb-4">
@@ -657,7 +657,7 @@ export default function SettingsPage() {
               ) : (
                 <Download className="h-4 w-4" />
               )}
-              Request data export
+              {t("settings.privacyControls.requestExport")}
             </button>
             <button
               onClick={() => submitPrivacyRequest("DELETION")}
@@ -669,7 +669,7 @@ export default function SettingsPage() {
               ) : (
                 <Trash2 className="h-4 w-4" />
               )}
-              Request account deletion
+              {t("settings.privacyControls.requestDeletion")}
             </button>
           </div>
 
@@ -681,19 +681,19 @@ export default function SettingsPage() {
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-gray-300">Request history</span>
+              <span className="text-sm font-medium text-gray-300">{t("settings.privacyControls.requestHistory")}</span>
               <button
                 onClick={loadPrivacyRequests}
                 disabled={privacyLoading}
                 className="text-xs text-gray-400 hover:text-white flex items-center gap-1"
               >
                 <RefreshCw className={`h-3 w-3 ${privacyLoading ? "animate-spin" : ""}`} />
-                Refresh
+                {t("settings.privacyControls.refresh")}
               </button>
             </div>
 
             {privacyRequests.length === 0 ? (
-              <p className="text-xs text-gray-500 py-2">No privacy requests yet.</p>
+              <p className="text-xs text-gray-500 py-2">{t("settings.privacyControls.empty")}</p>
             ) : (
               privacyRequests.map((r) => (
                 <div
@@ -715,7 +715,10 @@ export default function SettingsPage() {
                     </span>
                   </div>
                   <div className="text-gray-400">
-                    {r.type} — requested {new Date(r.requestedAt).toLocaleString()}
+                    {t(`settings.privacyControls.requestType.${r.type}`)} —{" "}
+                    {t("settings.privacyControls.requestedAt", {
+                      date: new Date(r.requestedAt).toLocaleString(locale),
+                    })}
                   </div>
                   {r.retainedRecordsNote && (
                     <div className="mt-2 text-gray-500 leading-relaxed">{r.retainedRecordsNote}</div>
@@ -726,7 +729,7 @@ export default function SettingsPage() {
                       className="mt-2 flex items-center gap-1 text-brand-400 hover:underline"
                     >
                       <Download className="h-3 w-3" />
-                      Download export JSON
+                      {t("settings.privacyControls.downloadExport")}
                     </button>
                   ) : null}
                 </div>
@@ -739,22 +742,22 @@ export default function SettingsPage() {
         <div className="bg-midnight-900 rounded-xl border border-white/5 p-6 mb-6">
           <div className="flex items-center gap-3 mb-4">
             <Info className="h-5 w-5 text-brand-400" />
-            <h2 className="text-lg font-semibold text-white">Wallet Information</h2>
+            <h2 className="text-lg font-semibold text-white">{t("settings.walletInfo.title")}</h2>
           </div>
           
           <div className="space-y-3">
             <div className="flex justify-between items-center p-3 bg-white/5 rounded-lg">
-              <span className="text-sm text-gray-400">Wallet Address</span>
+              <span className="text-sm text-gray-400">{t("settings.walletInfo.address")}</span>
               <span className="text-sm font-mono text-white">
                 {publicKey?.slice(0, 8)}…{publicKey?.slice(-8)}
               </span>
             </div>
             <div className="flex justify-between items-center p-3 bg-white/5 rounded-lg">
-              <span className="text-sm text-gray-400">Connection Status</span>
-              <span className="text-sm font-medium text-mint-400">Connected</span>
+              <span className="text-sm text-gray-400">{t("settings.walletInfo.connectionStatus")}</span>
+              <span className="text-sm font-medium text-mint-400">{t("settings.walletInfo.connected")}</span>
             </div>
             <div className="flex justify-between items-center p-3 bg-white/5 rounded-lg">
-              <span className="text-sm text-gray-400">Network</span>
+              <span className="text-sm text-gray-400">{t("settings.walletInfo.network")}</span>
               <span className="text-sm font-medium text-white capitalize">{network}</span>
             </div>
           </div>
@@ -770,17 +773,17 @@ export default function SettingsPage() {
             {saving ? (
               <>
                 <RefreshCw className="h-4 w-4 animate-spin" />
-                Saving...
+                {t("settings.actions.saving")}
               </>
             ) : saved ? (
               <>
                 <Check className="h-4 w-4" />
-                Saved!
+                {t("settings.actions.saved")}
               </>
             ) : (
               <>
                 <Save className="h-4 w-4" />
-                Save Settings
+                {t("settings.actions.save")}
               </>
             )}
           </button>
@@ -790,7 +793,7 @@ export default function SettingsPage() {
             className="flex items-center justify-center gap-2 px-6 py-3 rounded-xl border border-terracotta-500/30 bg-terracotta-500/10 text-sm font-semibold text-terracotta-400 hover:bg-terracotta-500/20 transition-all"
           >
             <X className="h-4 w-4" />
-            Disconnect Wallet
+            {t("settings.actions.disconnect")}
           </button>
         </div>
       </div>

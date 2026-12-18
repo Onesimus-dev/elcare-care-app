@@ -46,9 +46,17 @@ export default function ExplorePage() {
   const [cursorStack, setCursorStack] = useState<string[]>([]);
   const [currentCursorIdx, setCurrentCursorIdx] = useState(0);
 
+  // `initialFilters` is already normalized by useFilterUrlSync (unknown query
+  // keys dropped, malformed/conflicting values coerced to defaults), so the
+  // reducer starts from exactly the state a refresh or shared link restores.
   const { initialFilters, initialPage, syncToUrl } = useFilterUrlSync();
   const [filters, dispatch] = useReducer(filterReducer, initialFilters);
   const [showFilters, setShowFilters] = useState(false);
+
+  // The URL is the source of truth on mount: skip the first sync so we don't
+  // rewrite (and push a history entry for) the URL we just read from.
+  const hasSyncedRef = useRef(false);
+=======
 
   // Fetched once for chip labels (mapping a collection contract address back
   // to its display name) — FilterSidebar fetches its own copy independently
@@ -145,8 +153,14 @@ export default function ExplorePage() {
     return () => { if (loadTimerRef.current) clearTimeout(loadTimerRef.current); };
   }, [fetchPage]);
 
-  // Sync URL
+  // Sync URL — skipped on mount (see hasSyncedRef) so a refresh/share never
+  // pushes a redundant history entry. `syncToUrl` replaces the current entry
+  // for filter changes and only pushes when the page number changes.
   useEffect(() => {
+    if (!hasSyncedRef.current) {
+      hasSyncedRef.current = true;
+      return;
+    }
     syncToUrl(filters, currentCursorIdx + 1);
   }, [filters, currentCursorIdx, syncToUrl]);
 

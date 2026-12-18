@@ -4,8 +4,91 @@ import React, { useEffect, useState } from "react";
 import { X, Check } from "lucide-react";
 import { getCollections, IndexerCollectionRow } from "@/lib/indexer";
 
-export type StatusFilter = "All" | "Active" | "Sold" | "Expired";
-export type SortOption = "newest" | "oldest" | "price-low" | "price-high" | "recently-sold";
+export const STATUS_FILTERS = ["All", "Active", "Sold", "Expired"] as const;
+export type StatusFilter = (typeof STATUS_FILTERS)[number];
+
+export const SORT_OPTIONS = [
+  "newest",
+  "oldest",
+  "price-low",
+  "price-high",
+  "recently-sold",
+] as const;
+export type SortOption = (typeof SORT_OPTIONS)[number];
+
+export const DEFAULT_STATUS: StatusFilter = "All";
+export const DEFAULT_SORT: SortOption = "newest";
+
+export const DEFAULT_FILTERS: Filters = {
+  search: "",
+  status: DEFAULT_STATUS,
+  collection: [],
+  minPrice: "",
+  maxPrice: "",
+  artist: "",
+  sort: DEFAULT_SORT,
+};
+
+/**
+ * Normalizes a raw status value (e.g. from a URL query param) to a supported
+ * StatusFilter. Matching is case-insensitive; unknown or malformed values fall
+ * back to the default status.
+ */
+export function normalizeStatusFilter(value: unknown): StatusFilter {
+  if (typeof value !== "string") return DEFAULT_STATUS;
+  const trimmed = value.trim().toLowerCase();
+  if (!trimmed) return DEFAULT_STATUS;
+  const match = STATUS_FILTERS.find((s) => s.toLowerCase() === trimmed);
+  return match ?? DEFAULT_STATUS;
+}
+
+/**
+ * Normalizes a raw sort value (e.g. from a URL query param) to a supported
+ * SortOption. Matching is case-insensitive; unknown or malformed values fall
+ * back to the default sort.
+ */
+export function normalizeSortOption(value: unknown): SortOption {
+  if (typeof value !== "string") return DEFAULT_SORT;
+  const trimmed = value.trim().toLowerCase();
+  if (!trimmed) return DEFAULT_SORT;
+  const match = SORT_OPTIONS.find((s) => s === trimmed);
+  return match ?? DEFAULT_SORT;
+}
+
+/**
+ * Normalizes a collection list, dropping empty entries and duplicates while
+ * preserving first-seen order.
+ */
+export function normalizeCollections(value: unknown): string[] {
+  const raw = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+/**
+ * Normalizes an arbitrary (possibly partial or malformed) filter object into a
+ * complete, valid Filters object. Unknown keys are ignored.
+ */
+export function normalizeFilters(input: unknown): Filters {
+  const source = (input && typeof input === "object" ? input : {}) as Partial<Record<keyof Filters, unknown>>;
+  return {
+    search: typeof source.search === "string" ? source.search : DEFAULT_FILTERS.search,
+    status: normalizeStatusFilter(source.status),
+    collection: normalizeCollections(source.collection),
+    minPrice: typeof source.minPrice === "string" ? source.minPrice : DEFAULT_FILTERS.minPrice,
+    maxPrice: typeof source.maxPrice === "string" ? source.maxPrice : DEFAULT_FILTERS.maxPrice,
+    artist: typeof source.artist === "string" ? source.artist : DEFAULT_FILTERS.artist,
+    sort: normalizeSortOption(source.sort),
+  };
+}
 
 export interface Filters {
   search: string;
@@ -33,14 +116,16 @@ export function filterReducer(state: Filters, action: FilterAction): Filters {
     case "SET_SEARCH":
       return { ...state, search: action.payload };
     case "SET_STATUS":
-      return { ...state, status: action.payload };
+      return { ...state, status: normalizeStatusFilter(action.payload) };
     case "TOGGLE_COLLECTION": {
-      const exists = state.collection.includes(action.payload);
+      const value = typeof action.payload === "string" ? action.payload.trim() : "";
+      if (!value) return state;
+      const exists = state.collection.includes(value);
       return {
         ...state,
         collection: exists
-          ? state.collection.filter((c) => c !== action.payload)
-          : [...state.collection, action.payload],
+          ? state.collection.filter((c) => c !== value)
+          : [...state.collection, value],
       };
     }
     case "SET_MIN_PRICE":
@@ -50,19 +135,11 @@ export function filterReducer(state: Filters, action: FilterAction): Filters {
     case "SET_ARTIST":
       return { ...state, artist: action.payload };
     case "SET_SORT":
-      return { ...state, sort: action.payload };
+      return { ...state, sort: normalizeSortOption(action.payload) };
     case "CLEAR_ALL":
-      return {
-        search: "",
-        status: "All",
-        collection: [],
-        minPrice: "",
-        maxPrice: "",
-        artist: "",
-        sort: "newest",
-      };
+      return { ...DEFAULT_FILTERS, collection: [] };
     case "SET_ALL":
-      return action.payload;
+      return normalizeFilters(action.payload);
     default:
       return state;
   }
@@ -93,7 +170,7 @@ export function FilterSidebar({ filters, dispatch, isOpen, setIsOpen, recentArti
     fetchColls();
   }, []);
 
-  const statuses: StatusFilter[] = ["All", "Active", "Sold", "Expired"];
+  const statuses: readonly StatusFilter[] = STATUS_FILTERS;
 
   return (
     <>

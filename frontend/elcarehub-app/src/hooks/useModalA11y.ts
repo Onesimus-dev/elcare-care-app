@@ -28,11 +28,21 @@ export function useModalA11y(isOpen: boolean, onClose: () => void) {
     if (!isOpen) return;
 
     previousFocusRef.current = document.activeElement as HTMLElement | null;
+    // Capture the page scroll position so it can be restored when the modal
+    // closes. On mobile, focusing the dialog or its fields (and the virtual
+    // keyboard resizing the viewport) can otherwise leave the page scrolled
+    // somewhere unexpected.
+    const scrollX = window.scrollX;
+    const scrollY = window.scrollY;
     const dialog = dialogRef.current;
     // Focus the dialog surface itself (not an arbitrary first field, which can
     // be surprising or trigger a mobile keyboard) so assistive tech announces
-    // the dialog's label immediately on open.
-    dialog?.focus();
+    // the dialog's label immediately on open. `preventScroll` keeps the browser
+    // from jumping the page to bring the dialog into view.
+    dialog?.focus({ preventScroll: true });
+    if (window.scrollX !== scrollX || window.scrollY !== scrollY) {
+      window.scrollTo(scrollX, scrollY);
+    }
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -79,7 +89,12 @@ export function useModalA11y(isOpen: boolean, onClose: () => void) {
       document.removeEventListener("keydown", handleKeyDown);
       const previousFocus = previousFocusRef.current;
       previousFocusRef.current = null;
-      if (previousFocus?.isConnected) previousFocus.focus();
+      // Restore focus without letting the browser scroll the page, then put
+      // the scroll position back where it was before the modal opened.
+      if (previousFocus?.isConnected) {
+        previousFocus.focus({ preventScroll: true });
+      }
+      window.scrollTo(scrollX, scrollY);
     };
   }, [isOpen]);
 
