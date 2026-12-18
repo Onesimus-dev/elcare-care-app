@@ -58,8 +58,11 @@ export function ReorgNotifier() {
       }
 
       if (event.type === "REORG") {
+        // Shallow re-org: affected transactions are reorged/stale, not final.
+        // Mark the view as stale before refreshing so no stale success is
+        // presented as final while the corrected chain state is fetched.
         pushToastRef.current(
-          "Blockchain reorganization detected — data is refreshing.",
+          "Blockchain reorganization detected — recent confirmations are stale and not final. Refreshing data…",
           "info",
           // Keep toast visible until the reload clears it.
           RELOAD_DELAY_MS + 1_000
@@ -75,7 +78,7 @@ export function ReorgNotifier() {
           event.message ??
           `Re-org depth ${event.depth} detected. Indexer is halted — operator intervention required.`;
         pushToastRef.current(
-          `Critical reorganization detected — ${detail}`,
+          `Critical reorganization detected — recent confirmations are not final. ${detail}`,
           "error",
           // Persistent: keep for 30 seconds (user must dismiss manually).
           30_000

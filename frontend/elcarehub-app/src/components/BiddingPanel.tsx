@@ -4,7 +4,7 @@
 
 "use client";
 
-import { useState, useEffect, useId, useMemo } from "react";
+import { useState, useEffect, useId, useMemo, useRef } from "react";
 import { Auction } from "@/lib/contract";
 import { useWalletContext } from "@/context/WalletContext";
 import { usePlaceBid } from "@/hooks/usePlaceBid";
@@ -49,15 +49,38 @@ function truncateAddress(addr: string): string {
 }
 
 function useCountdown(endTime: number, serverOffsetMs: number) {
-  const [now, setNow] = useState(() =>
-    Math.floor((Date.now() + serverOffsetMs) / 1000)
-  );
+  const computeNow = () => Math.floor((Date.now() + serverOffsetMs) / 1000);
+  const [now, setNow] = useState(computeNow);
 
   useEffect(() => {
-    const updateNow = () => setNow(Math.floor((Date.now() + serverOffsetMs) / 1000));
+    const updateNow = () => setNow(computeNow());
     updateNow();
     const interval = setInterval(updateNow, 1000);
-    return () => clearInterval(interval);
+
+    // Recompute immediately when the tab becomes visible again so the
+    // countdown is accurate after suspension (timers are throttled/paused
+    // in background tabs).
+    const handleVisibility = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        updateNow();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibility);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", updateNow);
+    }
+
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibility);
+      }
+      if (typeof window !== "undefined") {
+        window.removeEventListener("focus", updateNow);
+      }
+    };
   }, [serverOffsetMs]);
 
   const remaining = Math.max(0, endTime - now);
@@ -88,10 +111,39 @@ export function BiddingPanel({
     action: "Bid",
   });
 
-  const { days, hours, minutes, seconds, isExpired } = useCountdown(
+  const { days, hours, minutes, seconds, remaining, isExpired } = useCountdown(
     auction.end_time,
     serverClock.offsetMs
   );
+
+  // Announce only meaningful countdown thresholds (final minute, ending, ended)
+  // once each — never every tick — to avoid live-region spam for screen readers.
+  const [countdownAnnouncement, setCountdownAnnouncement] = useState("");
+  const lastAnnouncedStageRef = useRef<"none" | "finalMinute" | "ending" | "ended">("none");
+
+  useEffect(() => {
+    if (!isAuctionActive) return;
+
+    let stage: "none" | "finalMinute" | "ending" | "ended" = "none";
+    let message = "";
+
+    if (isExpired) {
+      stage = "ended";
+      message = "Auction has ended. Bidding is closed.";
+    } else if (remaining <= 10) {
+      stage = "ending";
+      message = "Auction is ending in less than 10 seconds.";
+    } else if (remaining <= 60) {
+      stage = "finalMinute";
+      message = "Auction is ending in less than one minute.";
+    }
+
+    const order = { none: 0, finalMinute: 1, ending: 2, ended: 3 } as const;
+    if (stage !== "none" && order[stage] > order[lastAnnouncedStageRef.current]) {
+      lastAnnouncedStageRef.current = stage;
+      setCountdownAnnouncement(message);
+    }
+  }, [isAuctionActive, isExpired, remaining]);
 
   const [bidAmount, setBidAmount] = useState("");
   const [hasEditedBidAmount, setHasEditedBidAmount] = useState(false);
@@ -277,10 +329,15 @@ export function BiddingPanel({
       </div>
 
       {isAuctionActive && isExpired && (
-        <p role="status" className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-600">
+        <p className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-600">
           Bidding is closed because this auction has ended.
         </p>
       )}
+
+      {/* Dedicated sr-only region: announces only threshold transitions once */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {countdownAnnouncement}
+      </div>
 
       {/* Bid success */}
       {bidSuccess && (

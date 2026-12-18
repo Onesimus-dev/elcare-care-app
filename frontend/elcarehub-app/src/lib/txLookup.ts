@@ -41,6 +41,8 @@ import { config } from "./config";
  * - not_found     : RPC has no record (may be very recent or too old)
  * - wrong_network : the hash was looked up on the wrong network passphrase
  * - rpc_error     : the RPC itself returned an error or was unreachable
+ * - reorged       : the transaction was previously seen but is no longer in
+ *                   the canonical ledger (chain reorg)
  */
 export type TxChainStatus =
   | "success"
@@ -48,7 +50,127 @@ export type TxChainStatus =
   | "pending"
   | "not_found"
   | "wrong_network"
-  | "rpc_error";
+  | "rpc_error"
+  | "reorged";
+
+/**
+ * User-facing transaction lookup state (Issue #1243).
+ *
+ * Every state has unique copy and a refresh interval aligned with the
+ * indexer freshness behaviour.  A stale success is never presented as final.
+ */
+export type TxLookupState =
+  | "unknown"
+  | "pending"
+  | "confirmed"
+  | "failed"
+  | "reorged"
+  | "stale"
+  | "wrong_network"
+  | "not_found";
+
+/** A single entry in the transaction state table. */
+export interface TxStateDefinition {
+  /** Stable identifier for the state. */
+  state: TxLookupState;
+  /** Short label suitable for a badge or heading. */
+  label: string;
+  /** Unique user-facing description for this state. */
+  description: string;
+  /**
+   * Auto-refresh interval in ms for this state, derived from indexer
+   * freshness behaviour.  `null` means no further polling is required.
+   */
+  refreshIntervalMs: number | null;
+  /** True when the state is terminal and no further polling is needed. */
+  terminal: boolean;
+  /** True when the state may be presented as a final, successful result. */
+  finalSuccess: boolean;
+}
+
+/**
+ * State table for transaction lookup (Issue #1243).
+ *
+ * Refresh intervals:
+ *   - pending / unknown / stale : fast polling (indexer catching up)
+ *   - reorged                   : moderate polling (awaiting re-inclusion)
+ *   - confirmed                 : slow polling (healthy, background check)
+ *   - failed / wrong_network / not_found : no polling (terminal)
+ */
+export const TX_STATE_TABLE: Record<TxLookupState, TxStateDefinition> = {
+  unknown: {
+    state: "unknown",
+    label: "Checking transaction",
+    description:
+      "We are still checking this transaction hash. No status has been determined yet.",
+    refreshIntervalMs: 3_000,
+    terminal: false,
+    finalSuccess: false,
+  },
+  pending: {
+    state: "pending",
+    label: "Pending",
+    description:
+      "This transaction has been submitted but is not yet confirmed on-chain. Keep this page open while we wait.",
+    refreshIntervalMs: 3_000,
+    terminal: false,
+    finalSuccess: false,
+  },
+  confirmed: {
+    state: "confirmed",
+    label: "Confirmed",
+    description:
+      "This transaction is confirmed on-chain and has been indexed. It is final.",
+    refreshIntervalMs: 30_000,
+    terminal: true,
+    finalSuccess: true,
+  },
+  failed: {
+    state: "failed",
+    label: "Failed",
+    description:
+      "This transaction was included in a ledger but failed. No state changes were applied.",
+    refreshIntervalMs: null,
+    terminal: true,
+    finalSuccess: false,
+  },
+  reorged: {
+    state: "reorged",
+    label: "Reorged",
+    description:
+      "This transaction was previously seen but is no longer part of the canonical chain. It may be re-included shortly.",
+    refreshIntervalMs: 10_000,
+    terminal: false,
+    finalSuccess: false,
+  },
+  stale: {
+    state: "stale",
+    label: "Confirming indexer",
+    description:
+      "The chain reports this transaction as successful, but the indexer has not caught up yet. This is not final until indexing completes.",
+    refreshIntervalMs: 5_000,
+    terminal: false,
+    finalSuccess: false,
+  },
+  wrong_network: {
+    state: "wrong_network",
+    label: "Wrong network",
+    description:
+      "This transaction belongs to a different network than the one your wallet is connected to.",
+    refreshIntervalMs: null,
+    terminal: true,
+    finalSuccess: false,
+  },
+  not_found: {
+    state: "not_found",
+    label: "Not found",
+    description:
+      "No transaction was found for this hash. It may be invalid, very recent, or too old to be indexed.",
+    refreshIntervalMs: null,
+    terminal: true,
+    finalSuccess: false,
+  },
+};
 
 /**
  * Indexer ingestion status.
@@ -92,6 +214,11 @@ export interface TxLookupResult {
    * The UI should show a "catching up" message rather than an error.
    */
   staleIndexer: boolean;
+  /**
+   * Unified user-facing lookup state (Issue #1243).  Derived from the
+   * chain and indexer statuses; a stale success is never "confirmed".
+   */
+  state: TxLookupState;
   /** Ledger sequence in which the transaction was included (0 when unknown) */
   ledger: number;
   /** Error result XDR when the transaction failed on-chain */
@@ -339,6 +466,7 @@ export async function lookupTx(
     chainStatus: "not_found",
     indexerStatus: "not_found",
     staleIndexer: false,
+    state: "not_found",
     ledger: 0,
     network: networkName,
     explorerUrl: buildExplorerUrl(hash, networkName),
@@ -349,6 +477,7 @@ export async function lookupTx(
   if (!isValidTxHash(hash)) {
     return {
       ...empty,
+      state: "not_found",
       lookupError: "Invalid transaction hash — must be 64 hexadecimal characters.",
     };
   }
@@ -379,6 +508,7 @@ export async function lookupTx(
         ...empty,
         chainStatus: "wrong_network",
         indexerStatus: "not_found",
+        state: "wrong_network",
         network: idx.network,
         explorerUrl: buildExplorerUrl(hash, idx.network),
         lookupError: `This transaction belongs to ${idx.network}, but your wallet is connected to ${isMainnetExpected ? "Mainnet" : "Testnet"}.`,
@@ -402,11 +532,33 @@ export async function lookupTx(
 
   const staleIndexer = rpc.chainStatus === "success" && indexerStatus !== "confirmed";
 
+  // ── Derive unified state (Issue #1243) ─────────────────────────────────────
+  // A chain success that the indexer has not confirmed is "stale", never
+  // "confirmed" — stale success must not be presented as final.
+  let state: TxLookupState;
+  if (rpc.chainStatus === "success") {
+    state = staleIndexer ? "stale" : "confirmed";
+  } else if (rpc.chainStatus === "failed") {
+    state = "failed";
+  } else if (rpc.chainStatus === "reorged") {
+    state = "reorged";
+  } else if (rpc.chainStatus === "wrong_network") {
+    state = "wrong_network";
+  } else if (rpc.chainStatus === "pending") {
+    state = "pending";
+  } else if (rpc.chainStatus === "rpc_error") {
+    state = "unknown";
+  } else {
+    // not_found — safe not-found state for unrecognized hashes
+    state = "not_found";
+  }
+
   return {
     hash,
     chainStatus: rpc.chainStatus,
     indexerStatus,
     staleIndexer,
+    state,
     ledger: rpc.ledger,
     errorResultXdr: rpc.errorResultXdr,
     network: idx?.network ?? networkName,
@@ -414,6 +566,23 @@ export async function lookupTx(
     events: idx?.events ?? [],
     relatedResources: idx?.related_resources ?? {},
   };
+}
+
+// ── State helpers (Issue #1243) ───────────────────────────────────────────────
+
+/** Returns the state table entry for a lookup result. */
+export function getTxStateDefinition(state: TxLookupState): TxStateDefinition {
+  return TX_STATE_TABLE[state];
+}
+
+/** Returns the refresh interval (ms) for a lookup result, or null if terminal. */
+export function getTxRefreshInterval(result: TxLookupResult): number | null {
+  return TX_STATE_TABLE[result.state].refreshIntervalMs;
+}
+
+/** True only when the result is a final, indexed success. */
+export function isTxFinalSuccess(result: TxLookupResult): boolean {
+  return TX_STATE_TABLE[result.state].finalSuccess;
 }
 
 // ── Bounded auto-poll helper ──────────────────────────────────────────────────
@@ -435,15 +604,5 @@ export function nextTxPageInterval(attempt: number): number {
  * further polling.
  */
 export function isTxLookupTerminal(result: TxLookupResult): boolean {
-  switch (result.chainStatus) {
-    case "success":
-      return !result.staleIndexer; // keep polling while indexer is catching up
-    case "failed":
-    case "wrong_network":
-      return true;
-    case "not_found":
-    case "pending":
-    case "rpc_error":
-      return false;
-  }
+  return TX_STATE_TABLE[result.state].terminal;
 }

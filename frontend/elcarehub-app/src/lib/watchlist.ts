@@ -4,6 +4,39 @@
 // Non-custodial: no server-side storage, no secrets persisted.
 // Signed-out users: watchlist is keyed to "anonymous" session; on wallet
 // connect the anonymous list is NOT merged automatically (privacy-preserving).
+//
+// ── Privacy & behavior note (Issue #1245) ────────────────────────────────────
+//
+// Storage scope
+//   All watchlist, notification-preference, and read-state data lives in the
+//   browser's `localStorage` under keys prefixed with `elcarehub:` and suffixed
+//   with the wallet address (or `anonymous` when no wallet is connected). No
+//   data is sent to or stored on a server, and no secrets or private keys are
+//   ever persisted.
+//
+// Wallet binding
+//   Every read and write is scoped to the wallet passed in by the caller. Items
+//   stored under one wallet are never visible to another wallet, and items
+//   stored under the `anonymous` key are never inferred to belong to a wallet
+//   that connects later. Connecting a wallet does not merge or migrate the
+//   anonymous list; the user must re-add items explicitly.
+//
+// Logout / disconnect handling
+//   Disconnecting a wallet simply changes the active key back to `anonymous`.
+//   The previous wallet's data remains in localStorage under its own key and is
+//   not shown while signed out. To remove it, call `clearWatchlist` (and the
+//   notification helpers) with the wallet address before or after disconnect.
+//
+// Clearing behavior
+//   `clearWatchlist(publicKey)` removes only the entry for that wallet (or the
+//   anonymous entry when `publicKey` is null). It never touches other wallets'
+//   data. `clearAllWatchlistData()` removes every `elcarehub:watchlist:*` key.
+//
+// Cross-tab synchronization
+//   `subscribeToWatchlist` listens for `storage` events and invokes the callback
+//   whenever the watchlist for the given wallet changes in another tab, so UI
+//   state stays consistent across tabs. The callback receives the latest list.
+// ─────────────────────────────────────────────────────────────────────────────
 
 export type WatchableType = "listing" | "auction" | "collection" | "artist";
 
@@ -66,11 +99,15 @@ function walletKey(publicKey: string | null): string {
   return publicKey ?? ANON_KEY;
 }
 
+function watchlistStorageKey(publicKey: string | null): string {
+  return `${WATCHLIST_KEY_PREFIX}:${walletKey(publicKey)}`;
+}
+
 // ── Watchlist CRUD ────────────────────────────────────────────────────────────
 
 export function getWatchlist(publicKey: string | null): WatchedItem[] {
   if (typeof localStorage === "undefined") return [];
-  const key = `${WATCHLIST_KEY_PREFIX}:${walletKey(publicKey)}`;
+  const key = watchlistStorageKey(publicKey);
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return [];
@@ -102,7 +139,7 @@ export function addToWatchlist(
     ...existing,
     { type, id, addedAt: Date.now() },
   ];
-  const key = `${WATCHLIST_KEY_PREFIX}:${walletKey(publicKey)}`;
+  const key = watchlistStorageKey(publicKey);
   localStorage.setItem(key, JSON.stringify(updated));
 }
 
@@ -115,14 +152,49 @@ export function removeFromWatchlist(
   const updated = getWatchlist(publicKey).filter(
     (w) => !(w.type === type && w.id === id)
   );
-  const key = `${WATCHLIST_KEY_PREFIX}:${walletKey(publicKey)}`;
+  const key = watchlistStorageKey(publicKey);
   localStorage.setItem(key, JSON.stringify(updated));
 }
 
 export function clearWatchlist(publicKey: string | null): void {
   if (typeof localStorage === "undefined") return;
-  const key = `${WATCHLIST_KEY_PREFIX}:${walletKey(publicKey)}`;
+  const key = watchlistStorageKey(publicKey);
   localStorage.removeItem(key);
+}
+
+/**
+ * Removes every watchlist entry stored in this browser, across all wallets and
+ * the anonymous session. Use on full sign-out / data wipe.
+ */
+export function clearAllWatchlistData(): void {
+  if (typeof localStorage === "undefined") return;
+  const prefix = `${WATCHLIST_KEY_PREFIX}:`;
+  const keys: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && k.startsWith(prefix)) keys.push(k);
+  }
+  keys.forEach((k) => localStorage.removeItem(k));
+}
+
+/**
+ * Subscribes to cross-tab watchlist changes for the given wallet.
+ * The callback is invoked with the latest watchlist whenever another tab
+ * writes to or clears this wallet's watchlist entry.
+ * Returns an unsubscribe function.
+ */
+export function subscribeToWatchlist(
+  publicKey: string | null,
+  callback: (items: WatchedItem[]) => void
+): () => void {
+  if (typeof window === "undefined") return () => {};
+  const key = watchlistStorageKey(publicKey);
+  const handler = (event: StorageEvent) => {
+    if (event.key !== null && event.key !== key) return;
+    callback(getWatchlist(publicKey));
+  };
+  window.addEventListener("storage", handler);
+  return () => window.removeEventListener("storage", handler);
 }
 
 // ── Notification preferences ──────────────────────────────────────────────────
