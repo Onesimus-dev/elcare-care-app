@@ -251,6 +251,14 @@
 @layer utilities {
   .text-balance { text-wrap: balance; }
 
+  /* ── Shared visible-focus utility ─────────────────────────
+     Applies the theme-scoped focus ring tokens on keyboard focus
+     only, so pointer/mouse styling is left untouched. */
+  .focus-ring:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
+  }
+
   .animation-delay-100  { animation-delay: 0.1s; }
   .animation-delay-200  { animation-delay: 0.2s; }
   .animation-delay-300  { animation-delay: 0.3s; }

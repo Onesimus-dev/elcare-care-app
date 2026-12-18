@@ -59,18 +59,37 @@ export function useFilterUrlSync(): FilterUrlSync {
 
   const syncToUrl = useCallback(
     (filters: Filters, page: number) => {
-      const params = new URLSearchParams();
+      // Start from the current query string so unrelated params
+      // (e.g. ones not managed by Filters) survive chip removal.
+      const params = new URLSearchParams(searchParams.toString());
 
+      // Managed params are always rewritten from the filter state,
+      // so removed filters are omitted rather than left behind.
       if (filters.search) params.set("q", filters.search);
+      else params.delete("q");
+
       if (filters.status !== "All") params.set("status", filters.status);
+      else params.delete("status");
+
+      params.delete("collection");
       if (filters.collection && filters.collection.length > 0) {
         filters.collection.forEach((c) => params.append("collection", c));
       }
+
       if (filters.minPrice) params.set("minPrice", filters.minPrice);
+      else params.delete("minPrice");
+
       if (filters.maxPrice) params.set("maxPrice", filters.maxPrice);
+      else params.delete("maxPrice");
+
       if (filters.artist) params.set("artist", filters.artist);
+      else params.delete("artist");
+
       if (filters.sort !== "newest") params.set("sort", filters.sort);
+      else params.delete("sort");
+
       if (page > 1) params.set("page", String(page));
+      else params.delete("page");
 
       const qs = params.toString();
       const url = qs ? `${pathname}?${qs}` : pathname;
@@ -78,7 +97,7 @@ export function useFilterUrlSync(): FilterUrlSync {
       // Shallow replace — no server re-fetch, no scroll change
       router.replace(url, { scroll: false });
     },
-    [router, pathname],
+    [router, pathname, searchParams],
   );
 
   const syncQueryParam = useCallback(
