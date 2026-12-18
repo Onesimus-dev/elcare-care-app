@@ -17,7 +17,7 @@
  *          LaunchpadForm, and any page that runs useTxLifecycle.
  */
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import {
   AlertTriangle, XCircle, WifiOff, Clock,
   RefreshCw, ExternalLink, HelpCircle, X,
@@ -25,6 +25,43 @@ import {
 import type { TxError, TxErrorCategory } from "@/hooks/useTxLifecycle";
 import { IndexerDelayNotice } from "@/components/WalletErrorDisplay";
 import { config } from "@/lib/config";
+import { announceTxStatus } from "@/lib/statusAnnouncer";
+
+// ── Announcement mapping ──────────────────────────────────────────────────────
+// Decisive failures (rejection, simulation failure) are announced assertively.
+// Transient/uncertain states (RPC failure, indexer delay, unknown) are polite
+// so they never interrupt a screen reader mid-sentence while polling.
+
+type AnnouncementPoliteness = "polite" | "assertive";
+
+function getAnnouncementPoliteness(category: TxErrorCategory): AnnouncementPoliteness {
+  switch (category) {
+    case "wallet_rejection":
+    case "simulation_failure":
+      return "assertive";
+    case "rpc_failure":
+    case "indexer_delay":
+    case "unknown":
+    default:
+      return "polite";
+  }
+}
+
+function getAnnouncementMessage(category: TxErrorCategory): string {
+  switch (category) {
+    case "wallet_rejection":
+      return "Transaction cancelled. You declined the signing request. Nothing was submitted.";
+    case "simulation_failure":
+      return "Transaction failed before signing. The preview could not be simulated.";
+    case "rpc_failure":
+      return "Network error. Your transaction was not submitted. You can safely try again.";
+    case "indexer_delay":
+      return "Transaction confirmed. Waiting for the indexer to catch up.";
+    case "unknown":
+    default:
+      return "Transaction failed. An unexpected error occurred.";
+  }
+}
 
 // ── Per-category display config ───────────────────────────────────────────────
 
@@ -153,6 +190,19 @@ export function TxErrorPanel({
   onDismiss,
   className = "",
 }: TxErrorPanelProps) {
+  // Announce the error once per distinct failure. Polling can re-render this
+  // panel with the same error object/category; we must not re-announce then.
+  const lastAnnouncedRef = useRef<string | null>(null);
+  const announcementKey = `${error.category}:${error.message ?? ""}`;
+
+  useEffect(() => {
+    if (lastAnnouncedRef.current === announcementKey) return;
+    lastAnnouncedRef.current = announcementKey;
+    announceTxStatus(getAnnouncementMessage(error.category), {
+      politeness: getAnnouncementPoliteness(error.category),
+    });
+  }, [announcementKey, error.category]);
+
   // indexer_delay gets its own specialised component
   if (error.category === "indexer_delay") {
     return (
@@ -172,10 +222,12 @@ export function TxErrorPanel({
       ? `${config.explorerBaseUrl}/tx/${txHash}`
       : null;
 
+  const politeness = getAnnouncementPoliteness(error.category);
+
   return (
     <div
-      role="alert"
-      aria-live="assertive"
+      role={politeness === "assertive" ? "alert" : "status"}
+      aria-live={politeness}
       aria-atomic="true"
       data-testid="tx-error-panel"
       className={`relative rounded-2xl border p-4 ${sc.wrapper} ${className}`}
@@ -248,10 +300,15 @@ export function TxErrorInline({
 }: Pick<TxErrorPanelProps, "error" | "onRetry" | "className">) {
   const cfg = getCategoryConfig(error.category);
   const sc  = SEVERITY[cfg.severity];
+  const politeness = getAnnouncementPoliteness(error.category);
 
   return (
-    <div role="alert" aria-live="assertive" data-testid="tx-error-inline"
-      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${sc.wrapper} ${className}`}>
+    <div
+      role={politeness === "assertive" ? "alert" : "status"}
+      aria-live={politeness}
+      data-testid="tx-error-inline"
+      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${sc.wrapper} ${className}`}
+    >
       <span className={sc.icon} aria-hidden="true">{cfg.icon}</span>
       <span className={`flex-1 font-medium ${sc.body}`}>{cfg.title}</span>
       {onRetry && (

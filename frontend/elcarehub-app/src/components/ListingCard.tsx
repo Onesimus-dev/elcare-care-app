@@ -11,6 +11,7 @@ import { Listing, stroopsToXlm } from "@/lib/contract";
 import { getTokenConfigByAddress, DEFAULT_TOKEN, baseUnitsToDisplay } from "@/config/tokens";
 import { buildExpectedBuyArtworkIntent } from "@/lib/tx-intent";
 import { ArtworkMetadata, fetchMetadata } from "@/lib/ipfs";
+import { getArtworkAltText } from "@/lib/artworkAltText";
 import { useWalletContext } from "@/context/WalletContext";
 import { useBuyArtwork } from "@/hooks/useMarketplace";
 import {
@@ -182,7 +183,7 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
             /* Loading skeleton */
             <div
               className="flex h-full w-full items-center justify-center bg-gray-100 animate-pulse"
-              aria-label="Loading artwork"
+              aria-hidden="true"
               data-testid="artwork-loading"
             >
               <span className="sr-only">Loading artwork…</span>
@@ -191,10 +192,9 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
             /* Recoverable error: offer a retry */
             <div
               className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gray-50 text-gray-400"
-              aria-label="Artwork unavailable"
               data-testid="artwork-unavailable"
             >
-              <WifiOff size={28} />
+              <WifiOff size={28} aria-hidden="true" />
               <span className="text-xs font-medium">Content unavailable</span>
               <button
                 type="button"
@@ -203,7 +203,7 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
                 data-testid="artwork-retry-btn"
                 aria-label={`Retry loading artwork: ${metadata?.title ?? `Artwork #${listing.listing_id}`}`}
               >
-                <RefreshCw size={11} />
+                <RefreshCw size={11} aria-hidden="true" />
                 Retry
               </button>
             </div>
@@ -211,11 +211,10 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
             <Image
               key={currentImageUrl}
               src={currentImageUrl}
-              alt={
-                metadata?.isDecorativeImage
-                  ? ""
-                  : (metadata?.altText ?? metadata?.title ?? `Listing #${listing.listing_id}`)
-              }
+              alt={getArtworkAltText({
+                metadata,
+                fallback: `Artwork listing #${listing.listing_id}`,
+              })}
               fill
               className="object-cover transition-transform duration-300 group-hover:scale-105"
               onLoad={() => setImageLoaded(true)}
@@ -226,11 +225,11 @@ export function ListingCard({ listing, onPurchased }: ListingCardProps) {
             /* All gateways exhausted or no image field */
             <div
               className="flex h-full w-full flex-col items-center justify-center bg-gray-50 text-gray-400"
-              aria-label="Artwork missing"
+              aria-hidden="true"
               data-testid="artwork-missing"
               data-fallback-reason={imageTimedOut ? "timeout" : "missing"}
             >
-              <span className="text-4xl mb-2">🖼️</span>
+              <span className="text-4xl mb-2" aria-hidden="true">🖼️</span>
               <span className="text-xs font-medium uppercase tracking-wider">
                 {imageTimedOut ? "Artwork timed out" : "No Artwork"}
               </span>

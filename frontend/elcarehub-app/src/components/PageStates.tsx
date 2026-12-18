@@ -34,7 +34,7 @@ export function ErrorState({ title = "Failed to load", message, onRetry, classNa
       <button
         type="button"
         onClick={onRetry}
-        className="mt-6 flex items-center gap-2 rounded-xl bg-brand-500 px-6 py-2.5 text-sm font-bold text-white hover:bg-brand-600 transition-all"
+        className="mt-6 flex items-center gap-2 rounded-xl bg-brand-500 px-6 py-2.5 text-sm font-bold text-white hover:bg-brand-600 transition-all motion-reduce:transition-none"
       >
         <RefreshCw size={14} aria-hidden="true" />
         Try Again
@@ -62,8 +62,15 @@ export function LoadingState({ label = "Loading…", className = "" }: LoadingSt
       aria-live="polite"
       className={`flex flex-col items-center justify-center py-20 ${className}`}
     >
-      <Loader2 size={32} className="animate-spin text-brand-400" aria-hidden="true" />
+      <Loader2
+        size={32}
+        className="animate-spin text-brand-400 motion-reduce:animate-none"
+        aria-hidden="true"
+      />
       <span className="sr-only">{label}</span>
+      <span className="sr-only" aria-hidden="true">
+        Loading
+      </span>
     </div>
   );
 }
@@ -88,8 +95,8 @@ type StateTone = "light" | "dark";
 function StateActionButton({ action, variant = "primary" }: { action: ActionLike; variant?: "primary" | "secondary" }) {
   const className =
     variant === "primary"
-      ? "mt-6 flex items-center gap-2 rounded-xl bg-brand-500 px-6 py-2.5 text-sm font-bold text-white hover:bg-brand-600 transition-all"
-      : "mt-3 flex items-center gap-2 rounded-xl border border-gray-200 px-6 py-2.5 text-sm font-bold text-gray-600 hover:bg-gray-50 transition-all";
+      ? "mt-6 flex items-center gap-2 rounded-xl bg-brand-500 px-6 py-2.5 text-sm font-bold text-white hover:bg-brand-600 transition-all motion-reduce:transition-none"
+      : "mt-3 flex items-center gap-2 rounded-xl border border-gray-200 px-6 py-2.5 text-sm font-bold text-gray-600 hover:bg-gray-50 transition-all motion-reduce:transition-none";
 
   if (action.href) {
     return (
@@ -313,7 +320,7 @@ export function EmptyState({
       {action && action.href ? (
         <Link
           href={action.href}
-          className="mt-6 flex items-center gap-2 rounded-xl bg-brand-500 px-6 py-2.5 text-sm font-bold text-white hover:bg-brand-600 transition-all"
+          className="mt-6 flex items-center gap-2 rounded-xl bg-brand-500 px-6 py-2.5 text-sm font-bold text-white hover:bg-brand-600 transition-all motion-reduce:transition-none"
         >
           {action.label}
         </Link>
@@ -321,7 +328,7 @@ export function EmptyState({
         <button
           type="button"
           onClick={action.onClick}
-          className="mt-6 flex items-center gap-2 rounded-xl bg-brand-500 px-6 py-2.5 text-sm font-bold text-white hover:bg-brand-600 transition-all"
+          className="mt-6 flex items-center gap-2 rounded-xl bg-brand-500 px-6 py-2.5 text-sm font-bold text-white hover:bg-brand-600 transition-all motion-reduce:transition-none"
         >
           {action.label}
         </button>
@@ -351,7 +358,7 @@ export function NoResults({
       <button
         type="button"
         onClick={onClearFilters}
-        className="mt-6 flex items-center gap-2 rounded-xl bg-brand-500 px-6 py-2.5 text-sm font-bold text-white hover:bg-brand-600 transition-all"
+        className="mt-6 flex items-center gap-2 rounded-xl bg-brand-500 px-6 py-2.5 text-sm font-bold text-white hover:bg-brand-600 transition-all motion-reduce:transition-none"
       >
         Clear Filters
       </button>
