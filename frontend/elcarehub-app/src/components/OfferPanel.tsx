@@ -32,8 +32,9 @@ import {
   Ban,
 } from "lucide-react";
 import { clsx } from "clsx";
-import { Offer, stroopsToXlm, deriveOfferUIStatus } from "@/lib/contract";
+import { Offer, deriveOfferUIStatus } from "@/lib/contract";
 import { SUPPORTED_TOKENS, TokenConfig } from "@/config/tokens";
+import { formatTokenAmount } from "@/lib/amount";
 import {
   OfferStatusBadge,
   getOfferStatusBadgeClass,
@@ -55,8 +56,18 @@ function shortAddr(addr: string): string {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 }
 
+function getTokenConfig(address: string): TokenConfig | undefined {
+  return SUPPORTED_TOKENS.find((t) => t.address === address);
+}
+
 function getTokenSymbol(address: string): string {
-  return SUPPORTED_TOKENS.find((t) => t.address === address)?.symbol ?? "Tokens";
+  return getTokenConfig(address)?.symbol ?? "Tokens";
+}
+
+function formatOfferAmount(amount: bigint, tokenAddress: string): string {
+  return formatTokenAmount(amount, getTokenConfig(tokenAddress), {
+    showSymbol: false,
+  });
 }
 
 /** Format seconds remaining until expiry. Returns null when expired. */
@@ -485,7 +496,7 @@ function OwnerOfferList({
                         Amount
                       </p>
                       <span className="font-display font-bold text-white">
-                        {stroopsToXlm(offer.amount)}{" "}
+                        {formatOfferAmount(offer.amount, offer.token)}{" "}
                         <span className="text-brand-400 text-xs">
                           {getTokenSymbol(offer.token)}
                         </span>
@@ -606,7 +617,7 @@ function OwnerOfferList({
                           {shortAddr(offer.offerer)}
                         </p>
                         <span className="font-bold text-sm text-white/50">
-                          {stroopsToXlm(offer.amount)}{" "}
+                          {formatOfferAmount(offer.amount, offer.token)}{" "}
                           <span className="text-[10px] text-white/30">
                             {getTokenSymbol(offer.token)}
                           </span>
@@ -788,7 +799,7 @@ export function OfferPanel({
                       </span>
                     )}
                     <span className="font-bold text-sm text-brand-400">
-                      {stroopsToXlm(offer.amount)}{" "}
+                      {formatOfferAmount(offer.amount, offer.token)}{" "}
                       <span className="text-[10px] text-brand-300/60">
                         {getTokenSymbol(offer.token)}
                       </span>

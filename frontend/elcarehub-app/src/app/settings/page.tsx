@@ -1,4 +1,4 @@
-﻿// ─────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────
 // app/settings/page.tsx — Settings Page for Wallet/Network Preferences
 // ─────────────────────────────────────────────────────────────
 
@@ -7,6 +7,13 @@
 import { useState, useEffect } from "react";
 import { useWalletContext } from "@/context/WalletContext";
 import { getLocalePreferences, setLocalePreferences } from "@/lib/format";
+import {
+  NOTIFICATION_PERMISSION_COPY,
+  NotificationPermissionState,
+  requestBrowserNotificationPermission,
+  resolveNotificationPermissionState,
+  setNotificationLaterDeferred,
+} from "@/lib/notifications/permission-copy";
 import {
   Settings,
   Wallet,
@@ -110,6 +117,32 @@ export default function SettingsPage() {
 
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [notificationPermission, setNotificationPermission] =
+    useState<NotificationPermissionState>("unsupported");
+  const [requestingNotificationPermission, setRequestingNotificationPermission] =
+    useState(false);
+
+  useEffect(() => {
+    setNotificationPermission(resolveNotificationPermissionState());
+  }, []);
+
+  const notificationPermissionCopy =
+    NOTIFICATION_PERMISSION_COPY[notificationPermission];
+
+  const handleEnableBrowserNotifications = async () => {
+    setRequestingNotificationPermission(true);
+    try {
+      const next = await requestBrowserNotificationPermission();
+      setNotificationPermission(next);
+    } finally {
+      setRequestingNotificationPermission(false);
+    }
+  };
+
+  const handleDeferBrowserNotifications = () => {
+    setNotificationLaterDeferred(true);
+    setNotificationPermission("later");
+  };
 
   // ── Privacy requests (Issue #543) ─────────────────────────────
   const [privacyRequests, setPrivacyRequests] = useState<PrivacyRequestRecord[]>([]);
@@ -420,10 +453,67 @@ export default function SettingsPage() {
         </div>
 
         {/* Notification Settings */}
-        <div className="bg-midnight-900 rounded-xl border border-white/5 p-6 mb-6">
-          <div className="flex items-center gap-3 mb-4">
-            <Bell className="h-5 w-5 text-brand-400" />
-            <h2 className="text-lg font-semibold text-white">Notifications</h2>
+        <div id="notifications" className="bg-midnight-900 rounded-xl border border-white/5 p-6 mb-6">
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-3">
+              <Bell className="h-5 w-5 text-brand-400" />
+              <h2 className="text-lg font-semibold text-white">Notifications</h2>
+            </div>
+            <span
+              className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-semibold text-gray-300"
+              data-testid="settings-notification-permission-badge"
+            >
+              {notificationPermissionCopy.badge}
+            </span>
+          </div>
+
+          {/* Browser Notification Permission Copy & Fallback (Issue #1247) */}
+          <div
+            className="mb-4 rounded-lg bg-white/5 border border-white/10 p-4 space-y-2"
+            data-testid="settings-notification-permission-card"
+            data-permission-state={notificationPermission}
+          >
+            <p className="text-sm font-medium text-white">
+              {notificationPermissionCopy.heading}
+            </p>
+            <p className="text-xs text-gray-300 leading-relaxed">
+              {notificationPermissionCopy.purpose}
+            </p>
+            <p className="text-xs text-gray-400 leading-relaxed">
+              {notificationPermissionCopy.detail}
+            </p>
+            {notificationPermissionCopy.settingsInstructions && (
+              <p className="text-xs text-amber-300 leading-relaxed">
+                {notificationPermissionCopy.settingsInstructions}
+              </p>
+            )}
+            <p className="text-xs text-mint-400/90 leading-relaxed">
+              {notificationPermissionCopy.alternative}
+            </p>
+            {notificationPermissionCopy.primaryActionLabel && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={handleEnableBrowserNotifications}
+                  disabled={requestingNotificationPermission}
+                  className="rounded-lg bg-brand-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-brand-600 transition-colors disabled:opacity-50"
+                >
+                  {requestingNotificationPermission
+                    ? "Requesting…"
+                    : notificationPermissionCopy.primaryActionLabel}
+                </button>
+                {notificationPermissionCopy.secondaryActionLabel && (
+                  <button
+                    type="button"
+                    onClick={handleDeferBrowserNotifications}
+                    disabled={requestingNotificationPermission}
+                    className="rounded-lg bg-white/5 border border-white/10 px-3.5 py-1.5 text-xs font-medium text-gray-300 hover:bg-white/10 transition-colors"
+                  >
+                    {notificationPermissionCopy.secondaryActionLabel}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           
           <div className="space-y-4">

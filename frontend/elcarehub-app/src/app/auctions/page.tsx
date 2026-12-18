@@ -9,7 +9,9 @@ import Link from "next/link";
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import { useAuctions } from "@/hooks/useAuctions";
-import { Auction, stroopsToXlm } from "@/lib/contract";
+import { Auction } from "@/lib/contract";
+import { DEFAULT_TOKEN, getTokenConfigByAddress } from "@/config/tokens";
+import { formatTokenAmount } from "@/lib/amount";
 import { fetchMetadata, cidToGatewayUrl, ArtworkMetadata } from "@/lib/ipfs";
 import { AuctionCardGridSkeleton } from "@/components/Skeletons";
 import { EmptyState, ResourceState } from "@/components/PageStates";
@@ -102,7 +104,8 @@ function AuctionCard({ auction }: { auction: Auction }) {
       .finally(() => setIsLoading(false));
   }, [auction.metadata_cid]);
 
-  const currentBidXlm = parseFloat(stroopsToXlm(auction.highest_bid));
+  const tokenConfig = auction.token ? getTokenConfigByAddress(auction.token) : undefined;
+  const tokenFallbackSymbol = auction.token ? "UNKNOWN" : DEFAULT_TOKEN.symbol;
 
   return (
     <Link
@@ -140,8 +143,10 @@ function AuctionCard({ auction }: { auction: Auction }) {
           <div className="flex items-center gap-1.5">
             <Trophy size={13} className="text-brand-500" />
             <span className="text-sm font-semibold text-gray-800">
-              {currentBidXlm > 0
-                ? `${stroopsToXlm(auction.highest_bid)} XLM`
+              {auction.highest_bid > 0n
+                ? formatTokenAmount(auction.highest_bid, tokenConfig, {
+                    fallbackSymbol: tokenFallbackSymbol,
+                  })
                 : "No bids"}
             </span>
           </div>
@@ -152,7 +157,10 @@ function AuctionCard({ auction }: { auction: Auction }) {
         </div>
 
         <p className="text-xs text-gray-400">
-          Reserve: {stroopsToXlm(auction.reserve_price)} XLM
+          Reserve:{" "}
+          {formatTokenAmount(auction.reserve_price, tokenConfig, {
+            fallbackSymbol: tokenFallbackSymbol,
+          })}
         </p>
       </div>
     </Link>

@@ -4,6 +4,8 @@
 // Base units (XLM stroops, token amounts) are NEVER modified here —
 // this module only formats pre-converted display values for presentation.
 
+import { formatDecimalString, type DustDisplayMode } from "@/lib/amount";
+
 // ── User locale preferences ──────────────────────────────────────────────────
 
 export interface LocalePreferences {
@@ -143,11 +145,16 @@ export interface AssetFormatOptions {
   locale?: string;
   maxFractionDigits?: number;
   showSymbol?: boolean;
+  dustMode?: DustDisplayMode;
 }
 
 /**
  * Formats a display-unit value string with locale-aware grouping and always-
  * visible asset symbol. Does NOT modify base units — call baseToDisplay first.
+ *
+ * Delegates to `formatDecimalString` in `lib/amount.ts` so all monetary values
+ * share one pure BigInt/string formatting convention and non-zero dust never
+ * silently rounds to zero.
  *
  * Financial values always show the asset symbol to avoid ambiguity (e.g. XLM
  * vs NGN) per the non-custodial model.
@@ -161,15 +168,17 @@ export function formatAssetDisplay(
     locale = "en-US",
     maxFractionDigits = 7,
     showSymbol = true,
+    dustMode = "threshold",
   } = opts;
-  const num = Number(displayValue.trim());
-  if (!Number.isFinite(num) || String(num) !== displayValue.trim()) {
+  const trimmed = displayValue.trim();
+  if (!/^-?\d+(\.\d+)?$/.test(trimmed)) {
     return showSymbol ? `${displayValue} ${symbol}` : displayValue;
   }
-  const formatted = new Intl.NumberFormat(locale, {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: maxFractionDigits,
-  }).format(num);
+  const formatted = formatDecimalString(trimmed, {
+    locale,
+    maxFractionDigits,
+    dustMode,
+  });
   return showSymbol ? `${formatted} ${symbol}` : formatted;
 }
 

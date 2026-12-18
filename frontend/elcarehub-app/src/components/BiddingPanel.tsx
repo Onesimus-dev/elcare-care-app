@@ -20,6 +20,7 @@ import {
   calculateMinimumNextBid,
   validateAmountInput,
   baseToDisplay,
+  formatAmount,
 } from "@/lib/amount";
 import Link from "next/link";
 import {
@@ -240,7 +241,7 @@ export function BiddingPanel({
           <Trophy size={16} />
           <span className="text-3xl font-bold">
             {auction.highest_bid > 0n
-              ? `${baseToDisplay(auction.highest_bid, bidToken)} ${bidToken.symbol}`
+              ? formatAmount(auction.highest_bid, bidToken)
               : "No bids yet"}
           </span>
         </div>
@@ -260,7 +261,7 @@ export function BiddingPanel({
         <div className="flex items-center justify-between">
           <span>Reserve price:</span>
           <span className="font-semibold text-gray-700">
-            {baseToDisplay(auction.reserve_price, bidToken)} {bidToken.symbol}
+            {formatAmount(auction.reserve_price, bidToken)}
           </span>
         </div>
         {isAuctionActive && (
@@ -270,7 +271,7 @@ export function BiddingPanel({
           >
             <span>Minimum next bid:</span>
             <span className="font-semibold">
-              {minimumNextBidDisplay} {bidToken.symbol}
+              {formatAmount(minimumNextBidBase, bidToken)}
             </span>
           </div>
         )}
@@ -428,7 +429,7 @@ export function BiddingPanel({
           <span className="font-mono font-semibold">
             {truncateAddress(auction.highest_bidder)}
           </span>{" "}
-          for {baseToDisplay(auction.highest_bid, bidToken)} {bidToken.symbol}
+          for {formatAmount(auction.highest_bid, bidToken)}
         </div>
       )}
 

@@ -8,7 +8,9 @@ import {
   baseToDisplay,
   displayToBase,
   validateAmountInput,
+  formatDecimalString,
   formatAmount,
+  formatTokenAmount,
   buildFeePreview,
   MAX_I128,
   MAX_PROTOCOL_FEE_BPS,
@@ -274,6 +276,34 @@ describe("formatAmount", () => {
     // grouped via BigInt so the display stays exact.
     const result = formatAmount(MAX_I128, XLM);
     expect(result).toBe("17,014,118,346,046,923,173,168,730,371,588.4105727 XLM");
+  });
+
+  test("distinguishes non-zero positive dust instead of rounding to zero (Issue #1248)", () => {
+    expect(formatAmount(1n, XLM, { maxFractionDigits: 2 })).toBe("< 0.01 XLM");
+    expect(formatAmount(1n, XLM, { maxFractionDigits: 0 })).toBe("< 1 XLM");
+    expect(formatAmount(1n, XLM, { maxFractionDigits: 2, dustMode: "exact" })).toBe(
+      "0.0000001 XLM"
+    );
+  });
+
+  test("distinguishes non-zero negative dust and never emits -0 (Issue #1248)", () => {
+    expect(formatAmount(-1n, XLM, { maxFractionDigits: 2 })).toBe("> -0.01 XLM");
+    expect(formatAmount(-1n, XLM)).toBe("-0.0000001 XLM");
+    expect(formatDecimalString("-0.0000000")).toBe("0");
+  });
+
+  test("preserves precision for values with >15 significant digits and locale separators", () => {
+    // Whole part is a safe JS integer, but whole + frac exceeds IEEE-754 double precision
+    const base = 900_000_000_000_000_001n;
+    expect(formatAmount(base, XLM)).toBe("90,000,000,000.0000001 XLM");
+    expect(formatAmount(MAX_I128, XLM, { locale: "de-DE" })).toContain(",4105727 XLM");
+  });
+
+  test("formatTokenAmount uses resolved token metadata and safe fallback", () => {
+    expect(formatTokenAmount(50_000_000n, USDC)).toBe("5 USDC");
+    expect(formatTokenAmount(50_000_000n, undefined, { fallbackSymbol: "UNKNOWN" })).toBe(
+      "5 UNKNOWN"
+    );
   });
 });
 

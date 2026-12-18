@@ -15,7 +15,8 @@
 // point rounding errors.
 // ─────────────────────────────────────────────────────────────
 
-import { Listing, Recipient, stroopsToXlm } from "@/lib/contract";
+import { Listing, Recipient } from "@/lib/contract";
+import { formatAmount } from "@/lib/amount";
 
 // ── Types ─────────────────────────────────────────────────────
 
@@ -84,13 +85,17 @@ export interface SettlementPreview {
  *
  * @param listing         - The listing to compute the preview for (fetched fresh)
  * @param protocolFeeBps  - Current protocol fee in basis points
- * @param tokenSymbol     - Symbol of the payment token (e.g. "XLM")
+ * @param tokenSymbol     - Symbol of the payment token (e.g. "XLM", "USDC")
+ * @param tokenDecimals   - Token decimal precision (default: 7, Stellar SAC standard)
  */
 export function calculateSettlementPreview(
   listing: Listing,
   protocolFeeBps: number,
-  tokenSymbol: string
+  tokenSymbol: string,
+  tokenDecimals = 7
 ): SettlementPreview {
+  const formatTokenValue = (base: bigint) =>
+    formatAmount(base, { symbol: tokenSymbol, decimals: tokenDecimals }, { showSymbol: false });
   const itemPriceStroops = listing.price;
 
   // Protocol fee: floor(price * bps / 10_000)
@@ -106,7 +111,7 @@ export function calculateSettlementPreview(
         address: r.address,
         percentage: r.percentage,
         amountStroops,
-        amountDisplay: stroopsToXlm(amountStroops),
+        amountDisplay: formatTokenValue(amountStroops),
       };
     }
   );
@@ -132,11 +137,11 @@ export function calculateSettlementPreview(
     buyerTotalStroops,
     sellerProceedsStroops,
 
-    itemPriceDisplay: stroopsToXlm(itemPriceStroops),
-    protocolFeeDisplay: stroopsToXlm(protocolFeeStroops),
-    royaltyTotalDisplay: stroopsToXlm(royaltyTotalStroops),
-    buyerTotalDisplay: stroopsToXlm(buyerTotalStroops),
-    sellerProceedsDisplay: stroopsToXlm(sellerProceedsStroops),
+    itemPriceDisplay: formatTokenValue(itemPriceStroops),
+    protocolFeeDisplay: formatTokenValue(protocolFeeStroops),
+    royaltyTotalDisplay: formatTokenValue(royaltyTotalStroops),
+    buyerTotalDisplay: formatTokenValue(buyerTotalStroops),
+    sellerProceedsDisplay: formatTokenValue(sellerProceedsStroops),
 
     protocolFeeBps,
     protocolFeePercent,

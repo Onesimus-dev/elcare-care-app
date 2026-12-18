@@ -258,6 +258,15 @@ describe("formatAssetDisplay", () => {
     const result = formatAssetDisplay(display, "XLM", { locale: "en-US" });
     expect(result).toBe("0.0000001 XLM");
   });
+
+  it("distinguishes dust instead of rounding non-zero amounts to zero (Issue #1248)", () => {
+    expect(
+      formatAssetDisplay("0.0000001", "XLM", { locale: "en-US", maxFractionDigits: 2 })
+    ).toBe("< 0.01 XLM");
+    expect(
+      formatAssetDisplay("-0.0000001", "XLM", { locale: "en-US", maxFractionDigits: 2 })
+    ).toBe("> -0.01 XLM");
+  });
 });
 
 // ── formatNumber ──────────────────────────────────────────────────────────────

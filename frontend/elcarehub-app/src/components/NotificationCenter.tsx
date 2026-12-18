@@ -26,6 +26,13 @@ import {
   CATEGORY_PRIORITY,
 } from "@/lib/watchlist";
 import { formatRelativeTime } from "@/lib/format";
+import {
+  NOTIFICATION_PERMISSION_COPY,
+  NotificationPermissionState,
+  requestBrowserNotificationPermission,
+  resolveNotificationPermissionState,
+  setNotificationLaterDeferred,
+} from "@/lib/notifications/permission-copy";
 
 // ── Category icons ────────────────────────────────────────────────────────────
 
@@ -205,6 +212,8 @@ const PREF_GROUPS: { label: string; categories: NotificationCategory[] }[] = [
 export function NotificationCenter() {
   const [open, setOpen] = useState(false);
   const [showPrefs, setShowPrefs] = useState(false);
+  const [permissionState, setPermissionState] = useState<NotificationPermissionState>("unsupported");
+  const [isRequestingPermission, setIsRequestingPermission] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
   const {
@@ -216,6 +225,29 @@ export function NotificationCenter() {
     markAllRead,
     updatePref,
   } = useNotificationCenter();
+
+  const permissionCopy = NOTIFICATION_PERMISSION_COPY[permissionState];
+
+  // Resolve browser permission state on mount and whenever the panel opens
+  // (SSR-safe: avoids hydration mismatch between server and browser).
+  useEffect(() => {
+    setPermissionState(resolveNotificationPermissionState());
+  }, [open]);
+
+  const handleRequestPermission = async () => {
+    setIsRequestingPermission(true);
+    try {
+      const next = await requestBrowserNotificationPermission();
+      setPermissionState(next);
+    } finally {
+      setIsRequestingPermission(false);
+    }
+  };
+
+  const handleDeferPermission = () => {
+    setNotificationLaterDeferred(true);
+    setPermissionState("later");
+  };
 
   // Close on outside click
   useEffect(() => {
@@ -311,7 +343,68 @@ export function NotificationCenter() {
 
           {/* Category preferences */}
           {showPrefs && (
-            <div className="px-4 py-3 border-b border-white/10 space-y-3 bg-midnight-950/60 max-h-64 overflow-y-auto">
+            <div className="px-4 py-3 border-b border-white/10 space-y-3 bg-midnight-950/60 max-h-80 overflow-y-auto">
+              {/* Browser notification permission copy & controls (Issue #1247) */}
+              <div
+                className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2"
+                data-testid="notification-permission-card"
+                data-permission-state={permissionState}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-white">
+                    {permissionCopy.heading}
+                  </span>
+                  <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-gray-300">
+                    {permissionCopy.badge}
+                  </span>
+                </div>
+                <p className="text-[11px] text-gray-300 leading-snug">
+                  {permissionCopy.purpose}
+                </p>
+                {permissionCopy.settingsInstructions && (
+                  <p className="text-[10px] text-amber-300/90 leading-snug">
+                    {permissionCopy.settingsInstructions}
+                  </p>
+                )}
+                <p className="text-[10px] text-gray-400 leading-snug">
+                  {permissionCopy.alternative}
+                </p>
+                {(permissionState === "denied" || permissionState === "unsupported") && (
+                  <Link
+                    href="/settings#notifications"
+                    onClick={() => setOpen(false)}
+                    data-testid="notification-settings-link"
+                    className="inline-block text-[10px] font-semibold text-brand-400 hover:text-brand-300 underline"
+                  >
+                    Manage notification preferences in Settings →
+                  </Link>
+                )}
+                {permissionCopy.primaryActionLabel && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleRequestPermission}
+                      disabled={isRequestingPermission}
+                      data-testid="notification-permission-enable-btn"
+                      className="rounded-lg bg-brand-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-brand-600 transition-colors disabled:opacity-50"
+                    >
+                      {isRequestingPermission ? "Requesting…" : permissionCopy.primaryActionLabel}
+                    </button>
+                    {permissionCopy.secondaryActionLabel && (
+                      <button
+                        type="button"
+                        onClick={handleDeferPermission}
+                        disabled={isRequestingPermission}
+                        data-testid="notification-permission-later-btn"
+                        className="rounded-lg bg-white/5 px-2.5 py-1 text-[11px] font-medium text-gray-300 hover:bg-white/10 transition-colors"
+                      >
+                        {permissionCopy.secondaryActionLabel}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {PREF_GROUPS.map((group) => (
                 <div key={group.label}>
                   <p className="text-[9px] font-bold text-gray-500 uppercase tracking-wider mb-1.5">
