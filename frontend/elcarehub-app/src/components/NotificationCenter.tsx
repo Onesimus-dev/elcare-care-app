@@ -91,7 +91,7 @@ function NotificationRow({
         <Link
           href={notif.href}
           onClick={() => onRead(notif.id)}
-          className="text-sm font-semibold text-white hover:text-brand-400 transition-colors leading-snug"
+          className="text-sm font-semibold text-white hover:text-brand-400 transition-colors leading-snug rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-900"
         >
           {notif.title}
         </Link>
@@ -119,7 +119,7 @@ function NotificationRow({
             <Link
               href={notif.href}
               onClick={() => onRead(notif.id)}
-              className="text-[10px] text-brand-400 hover:text-brand-300 transition-colors font-medium"
+              className="text-[10px] text-brand-400 hover:text-brand-300 transition-colors font-medium rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-900"
             >
               View →
             </Link>
@@ -132,7 +132,7 @@ function NotificationRow({
         <button
           type="button"
           onClick={() => onRead(notif.id)}
-          className="mt-0.5 shrink-0 p-1 rounded-lg hover:bg-white/10 transition-colors"
+          className="mt-0.5 shrink-0 p-1 rounded-lg hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-900"
           aria-label="Mark as read"
         >
           <X size={12} className="text-gray-400" />
@@ -242,7 +242,7 @@ export function NotificationCenter() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="relative flex items-center justify-center w-9 h-9 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 transition-colors"
+        className="relative flex items-center justify-center w-9 h-9 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-900"
         aria-label={
           unreadCount > 0
             ? `${unreadCount} unread notifications`
@@ -290,7 +290,7 @@ export function NotificationCenter() {
               <button
                 type="button"
                 onClick={() => setShowPrefs((v) => !v)}
-                className="text-[11px] text-gray-400 hover:text-white transition-colors"
+                className="text-[11px] text-gray-400 hover:text-white transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-900"
                 data-testid="notification-prefs-toggle"
               >
                 {showPrefs ? "Hide settings" : "Settings"}
@@ -299,7 +299,7 @@ export function NotificationCenter() {
                 <button
                   type="button"
                   onClick={markAllRead}
-                  className="flex items-center gap-1 text-[11px] text-brand-400 hover:text-brand-300 transition-colors"
+                  className="flex items-center gap-1 text-[11px] text-brand-400 hover:text-brand-300 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-900"
                   data-testid="mark-all-read-btn"
                 >
                   <CheckCheck size={11} />
@@ -334,7 +334,7 @@ export function NotificationCenter() {
                         <button
                           type="button"
                           onClick={() => updatePref(cat, !prefs[cat])}
-                          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-900 ${
                             prefs[cat] ? "bg-brand-500" : "bg-gray-600"
                           }`}
                           data-testid={`pref-toggle-${cat}`}

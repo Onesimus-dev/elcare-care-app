@@ -55,6 +55,74 @@ export interface CategorizeOptions {
   unauthorizedMessage?: string;
 }
 
+/**
+ * Optional, additive metadata describing an empty result set so that
+ * `PageStates` can explain *why* a resource is empty and offer a relevant
+ * next step. Every field is optional so existing callers keep working.
+ */
+export interface EmptyStateMeta {
+  /** Short heading, e.g. "No listings yet". */
+  title?: string;
+  /** One-sentence explanation of why the view is empty. */
+  description?: string;
+  /** Label for the primary next action, e.g. "Create a listing". */
+  actionLabel?: string;
+  /** Internal route the action navigates to. Only link to routes the user can access. */
+  actionHref?: string;
+  /** Optional secondary action (e.g. "Clear filters"). */
+  secondaryActionLabel?: string;
+  secondaryActionHref?: string;
+}
+
+/** Default empty-state copy keyed by the resource being listed. */
+const DEFAULT_EMPTY_COPY: Record<string, { title: string; description: string }> = {
+  listing: {
+    title: "No listings yet",
+    description: "Nothing has been listed here yet. Create the first listing to get started.",
+  },
+  auction: {
+    title: "No auctions yet",
+    description: "There are no auctions running right now. Check back soon or start one yourself.",
+  },
+  offer: {
+    title: "No offers yet",
+    description: "You haven't received or made any offers yet. Offers will appear here once they exist.",
+  },
+  activity: {
+    title: "No activity yet",
+    description: "There's nothing to show here yet. Activity will appear as actions are taken.",
+  },
+  collection: {
+    title: "No collections yet",
+    description: "You haven't created any collections yet. Create one to group your items.",
+  },
+};
+
+/**
+ * Builds empty-state metadata for a resource, falling back to sensible
+ * defaults when no resource-specific copy is known. Callers may pass
+ * overrides for any field; unspecified fields are filled from the defaults.
+ */
+export function buildEmptyStateMeta(
+  resourceLabel: string,
+  overrides: EmptyStateMeta = {}
+): EmptyStateMeta {
+  const key = resourceLabel.toLowerCase();
+  const defaults = DEFAULT_EMPTY_COPY[key] ?? {
+    title: `No ${resourceLabel}s yet`,
+    description: `There is nothing to show for this ${resourceLabel} yet.`,
+  };
+
+  return {
+    title: overrides.title ?? defaults.title,
+    description: overrides.description ?? defaults.description,
+    actionLabel: overrides.actionLabel,
+    actionHref: overrides.actionHref,
+    secondaryActionLabel: overrides.secondaryActionLabel,
+    secondaryActionHref: overrides.secondaryActionHref,
+  };
+}
+
 const NOT_FOUND_PHRASES = [
   "not found",
   "does not exist",
@@ -157,4 +225,25 @@ export function resolvePageStateCategory(input: {
   if (input.error) return input.error.category;
   if (input.isEmpty) return "empty";
   return "ready";
+}
+
+/**
+ * Convenience for deriving the blocking category plus optional empty-state
+ * metadata from loading/data/error inputs. Backwards compatible with
+ * `resolvePageStateCategory` — callers that only need the category can keep
+ * using it, while `PageStates` can consume the richer result.
+ */
+export function resolvePageState(input: {
+  isLoading: boolean;
+  error: PageStateError | null;
+  isEmpty: boolean;
+  resourceLabel?: string;
+  emptyState?: EmptyStateMeta;
+}): { category: PageStateCategory; emptyState?: EmptyStateMeta } {
+  const category = resolvePageStateCategory(input);
+  if (category !== "empty") return { category };
+  return {
+    category,
+    emptyState: buildEmptyStateMeta(input.resourceLabel ?? "resource", input.emptyState),
+  };
 }
