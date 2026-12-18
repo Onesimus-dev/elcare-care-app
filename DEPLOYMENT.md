@@ -152,9 +152,14 @@ curl -s http://indexer:4000/metrics | grep indexer_ledger_lag
 curl -s http://indexer:4000/health | jq .status
 curl -sN --max-time 5 -D - http://indexer:4000/events | head -n 12
 
-# 4. Run smoke test
+# 4. Run smoke test (see Post-Deploy Smoke Route Matrix below)
 curl -s http://indexer:4000/api/marketplace/listings | jq '.data | length'
 ```
+
+> **Post-deploy workflow citation:** `.github/workflows/post-deploy-smoke.yml` executes the
+> [Post-Deploy Smoke Route Matrix](#post-deploy-smoke-route-matrix) via
+> `scripts/deploy/health-gate.sh` and `scripts/smoke-test.sh`. Any change to routes, expected
+> statuses, or identity fields must be reflected in both the matrix and those scripts.
 
 ### Phase 6: Rollout Complete
 
@@ -356,9 +361,62 @@ npx prisma migrate status
 node scripts/validate-migration.js
 ```
 
+## Post-Deploy Smoke Route Matrix
+
+This is the single authoritative table for post-deploy smoke checks across the frontend and the
+indexer. It is executable **manually** (copy the `curl` column) or **scripted** via
+`scripts/smoke-test.sh` and `scripts/deploy/health-gate.sh` (called by
+`.github/workflows/post-deploy-smoke.yml`).
+
+**Identity fields** are the values that must be present and match the release being verified
+(contract ID, network, service name, version, listing/auction/collection IDs, transaction hash).
+A check passes only when the HTTP status matches **and** every listed identity field is present
+and consistent with the deployed configuration.
+
+| Service | Method | Path | Auth | Expected status | Expected identity fields |
+|---------|--------|------|------|-----------------|--------------------------|
+| Indexer | GET | `/health` | None | 200 | `status == "up"`, `service`, `version` |
+| Indexer | GET | `/readyz` | None | 200 | `status == "ready"`, `network`, `migration_version` |
+| Indexer | GET | `/livez` | None | 200 | `status == "ok"` |
+| Indexer | GET | `/health/details` | `X-Admin-Token` (operator) | 200 | `version`, `network`, `db.migration_version`, `dependencies` |
+| Indexer | GET | `/version` | None | 200 | `app` (matches `INDEXER_VERSION`), `api_version`, `build_sha` |
+| Indexer | GET | `/openapi.json` | None | 200 | `info.title`, `info.version` (matches `API_VERSION`) |
+| Indexer | GET | `/api/marketplace/listings` | None | 200 | `data[]` items with `listing_id`, `contract_id`, `network` |
+| Indexer | GET | `/api/marketplace/listings/:listingId` | None | 200 (404 if unknown) | `listing_id`, `contract_id`, `collection_id`, `seller` |
+| Indexer | GET | `/api/marketplace/auctions/:auctionId` | None | 200 (404 if unknown) | `auction_id`, `contract_id`, `collection_id`, `status` |
+| Indexer | GET | `/api/collections/:collectionId` | None | 200 (404 if unknown) | `collection_id`, `contract_id`, `network`, `standard` |
+| Indexer | GET | `/api/transactions/:txHash` | None | 200 (404 if unknown) | `tx_hash`, `ledger`, `contract_id`, `status` |
+| Indexer | GET | `/metrics` | None | 200 | `indexer_latest_ledger_processed`, `indexer_ledger_lag` |
+| Indexer | GET | `/sse?lastEventId=0` | None | 200 (`text/event-stream`) | `id:` / `event:` frames; `server-shutdown` on drain |
+| Frontend | GET | `/` | None | 200 | Rendered page references configured `NEXT_PUBLIC_CONTRACT_ID` |
+| Frontend | GET | `/sitemap.xml` | None | 200 | `<loc>` entries use the deployed `network` host |
+| Frontend | GET | `/robots.txt` | None | 200 | `Sitemap:` line points at the deployed host |
+| Frontend | GET | `/listings` | None | 200 | Listing cards carry `listing_id` and `contract_id` |
+| Frontend | GET | `/auctions/:auctionId` | None | 200 (404 if unknown) | `auction_id`, `contract_id` |
+| Frontend | GET | `/collections/:collectionId` | None | 200 (404 if unknown) | `collection_id`, `contract_id` |
+| Frontend | GET | `/tx/:txHash` | None | 200 (404 if unknown) | `tx_hash`, `ledger` |
+
+**Authentication notes:**
+- Only `/health/details` requires authentication (`X-Admin-Token` / `HEALTH_DETAILS_TOKEN`).
+  All other smoke routes are public reads and must succeed without credentials.
+- Never embed live tokens in the matrix or in committed scripts; pass them via environment.
+
+**Manual execution example:**
+
+```bash
+BASE_URL="${INDEXER_URL:-http://localhost:4000}"
+curl -s -o /dev/null -w '%{http_code}\n' "${BASE_URL}/readyz"
+curl -s "${BASE_URL}/api/marketplace/listings" | jq -e '.data | length >= 0'
+curl -s "${BASE_URL}/openapi.json" | jq -e '.info.version'
+```
+
+**Scripted execution:** `scripts/smoke-test.sh` runs the indexer rows; `scripts/deploy/health-gate.sh`
+runs the gated subset (liveness, readiness, DB+Redis, OpenAPI, frontend, listings) and is the
+authoritative gate invoked by `.github/workflows/post-deploy-smoke.yml`.
+
 ## Smoke Test Suite
 
-Run after each deployment to verify core functionality:
+Run after each deployment to verify core functionality (see the [Post-Deploy Smoke Route Matrix](#post-deploy-smoke-route-matrix) for the authoritative route list):
 
 ```bash
 #!/bin/bash
@@ -544,6 +602,74 @@ Do not weaken or bypass the migration check in `/readyz` to "speed up" a rollout
 3. Re-run `scripts/deploy/health-gate.sh` to confirm the previous configuration is healthy.
 4. If the previous configuration also fails the gate, **page the on-call engineer** and follow the Rollback Criteria table above.
 
+## Prometheus Alert Ownership
+
+Every production alert must have a named domain owner, a runbook link, and a first diagnostic
+query. This table is reconciled against the Grafana alert JSON (`observability/grafana/alerts/*.json`)
+and the observability documentation (`docs/observability/`). No production alert may ship without
+an owner or runbook link.
+
+| Alert | Domain owner | Severity | Runbook | First diagnostic query | Expected escalation time | Safe suppression conditions |
+|-------|--------------|----------|---------|------------------------|--------------------------|-----------------------------|
+| `IndexerStalled` | Indexer on-call | critical | [docs/runbooks/indexer-stalled.md](docs/runbooks/indexer-stalled.md) | `indexer_stalled == 1` | Page immediately (0 min) | Only during a named incident or maintenance window |
+| `IndexerOpenGapsHigh` | Indexer on-call | warning | [docs/runbooks/indexer-gaps.md](docs/runbooks/indexer-gaps.md) | `indexer_open_gaps_count` | 15 min | Only during a named incident or maintenance window |
+| `IndexerLedgerLagHigh` | Indexer on-call | warning | [docs/runbooks/indexer-lag.md](docs/runbooks/indexer-lag.md) | `indexer_ledger_lag` | 15 min | Only during a named incident or maintenance window |
+| `IndexerSSEConnectionsZero` | Indexer on-call | warning | [docs/runbooks/sse-reconnection.md](docs/runbooks/sse-reconnection.md) | `indexer_sse_active_connections` | 30 min | Only during a named incident or maintenance window |
+| `IndexerDBPoolSaturated` | Platform on-call | critical | [docs/runbooks/db-pool.md](docs/runbooks/db-pool.md) | `indexer_db_pool_connections_used` | Page immediately (0 min) | Only during a named incident or maintenance window |
+| `IndexerRPCUnreachable` | Indexer on-call | critical | [docs/runbooks/rpc-outage.md](docs/runbooks/rpc-outage.md) | `up{job="indexer"}` / RPC probe | Page immediately (0 min) | Only during a named incident or maintenance window |
+| `IndexerLeaseLost` | Indexer on-call | warning | [docs/runbooks/lease-coordination.md](docs/runbooks/lease-coordination.md) | `elcarehub_lease_held` | 15 min | Only during a named incident or maintenance window |
+| `DeploymentRollback` | Release manager | warning | [docs/runbooks/rollback.md](docs/runbooks/rollback.md) | `increase(kubernetes_deployment_rollback_total[1h])` | 30 min | Only during a named incident or maintenance window |
+| `CacheStaleAfterReorg` | Indexer on-call | warning | [docs/runbooks/stale-cache.md](docs/runbooks/stale-cache.md) | `indexer_cache_invalidation_total` | 15 min | Only during a named incident or maintenance window |
+
+**Suppression rule:** Suppression is permitted **only** when a named incident (with an incident ID)
+or a scheduled maintenance window (with a change ticket) is open. Ad-hoc or indefinite silences
+are not allowed; every silence must reference the incident/maintenance ID and an expiry.
+
+## Grafana Dashboard Label Guidance
+
+Dashboard panels must use stable, bounded labels so metrics remain comparable across releases and
+can be filtered to one indexer instance or all instances without editing queries.
+
+### Required label matrix
+
+| Label | Required | Example values | Bounded? | Notes |
+|-------|----------|----------------|----------|-------|
+| `release` | Yes | `1.4.2`, `1.4.3` | Yes (per release) | Set from `INDEXER_VERSION` / `BUILD_SHA` |
+| `network` | Yes | `testnet`, `mainnet` | Yes (enum) | Never use free-form network strings |
+| `contract` | Yes | `CB74XQ...` | Yes (deployed IDs) | Contract ID of the indexed contract |
+| `indexer` | Yes | `indexer-0`, `indexer-1` | Yes (pod/instance) | Instance dimension; drives the `instance` variable |
+| `provider` | Optional | `stellar-rpc`, `horizon` | Yes (enum) | External provider dimension |
+| `lease` | Optional | `leader`, `worker` | Yes (enum) | Lease role dimension |
+
+### Dimension examples
+
+- **Release:** `indexer_ledger_lag{release="1.4.3",network="testnet"}`
+- **Network:** `indexer_open_gaps_count{network="mainnet"}`
+- **Provider:** `indexer_rpc_requests_total{provider="stellar-rpc"}`
+- **Lease:** `elcarehub_lease_held{lease="leader"}`
+
+### Bounded dimensions
+
+Do **not** add unbounded labels (e.g. `tx_hash`, `listing_id`, `user_address`, `request_id`) to
+Prometheus metrics — they cause cardinality explosions. Keep high-cardinality identifiers in logs
+and traces, not metric labels.
+
+### Instance variable
+
+Define a single dashboard variable so panels can filter to one instance or all instances without
+changing queries:
+
+```
+Name:       instance
+Type:       query
+Query:      label_values(indexer_ledger_lag{network="$network"}, indexer)
+Include All: true
+Multi-value: true
+```
+
+Every panel query must reference `indexer=~"$instance"` so selecting one instance or `All` works
+without editing the query.
+
 ## Monitoring Dashboard
 
 Key metrics to monitor during deployment:
@@ -575,6 +701,55 @@ Key metrics to monitor during deployment:
 - **Symptom**: `deadlock detected` in migration logs
 - **Cause**: Multiple migration jobs running simultaneously
 - **Fix**: Ensure only one migration job runs, use advisory locks
+
+### Cache Invalidation Incident Checklist
+
+Use this checklist when stale-while-reorg events may be showing incorrect marketplace state. It
+extends the stale-cache diagnostic runbook ([docs/runbooks/stale-cache.md](docs/runbooks/stale-cache.md))
+and links to the cache invalidation tests (`indexer/test/cache-invalidation.test.ts`) and the key
+registry (`docs/runbooks/cache-key-registry.md`).
+
+**1. Signals**
+
+- `CacheStaleAfterReorg` alert firing, or `indexer_cache_invalidation_total` spiking.
+- Users report listings/auctions that no longer exist or show wrong owner/price.
+- Recent reorg or ledger rollback in indexer logs (`Reorg detected`).
+
+**2. Distinguish the cause before acting**
+
+| Symptom | Likely cause | Confirmation |
+|---------|--------------|--------------|
+| API returns data that differs from DB | **Stale cache** | Compare API response to direct DB query; cache hit ratio high |
+| DB row itself is wrong/outdated | **Stale database projection** | Query DB directly; check last processed ledger vs chain |
+| DB and cache agree but lag chain head | **RPC delay** | Check `indexer_ledger_lag` and RPC provider health |
+
+**3. Evidence-preserving verification (required before broad invalidation)**
+
+- Capture the affected API response, the direct DB row, and the current ledger/cursor **before**
+  deleting any cache keys. Save them to the incident record.
+- Confirm the discrepancy is reproducible and record the exact keys/IDs involved.
+
+**4. Invalidation scope and Redis key patterns**
+
+- Invalidate the **narrowest** scope first (single listing/auction/collection), then widen only if
+  the discrepancy persists. See the key registry for exact patterns:
+  - `listing:{listing_id}`, `auction:{auction_id}`, `collection:{collection_id}`
+  - `listings:page:*`, `marketplace:snapshot:*`
+- Never run a broad `FLUSHDB`/`FLUSHALL` in production.
+
+**5. Database confirmation**
+
+- After invalidation, re-query the DB and confirm the projection matches chain state at the
+  current cursor before declaring resolution.
+
+**6. Resynchronization sequence**
+
+1. Pause/confirm the affected indexer instance is not mid-reorg.
+2. Invalidate the narrowest cache keys identified in step 4.
+3. Re-run the affected read path and confirm the API now matches the DB.
+4. If the DB projection itself is stale, trigger a targeted resync from the last good ledger.
+5. Verify `indexer_ledger_lag` returns to baseline and the alert clears.
+6. Record the incident, scope invalidated, and evidence captured.
 
 ### Rollback Checklist
 

@@ -14,8 +14,50 @@ servers:
     description: Local development
   - url: https://indexer.elcarehub.io
     description: Production
+security:
+  - {}
+  - BearerAuth: []
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: >
+        Optional bearer token for protected/administrative endpoints (e.g.
+        `/sync/*`). Public read endpoints (listings, auctions, collections,
+        health, readyz, OpenAPI, sitemap/robots, transaction lookup) require
+        no authentication and are the primary targets of the post-deploy
+        smoke route matrix (see docs/POST_DEPLOY_SMOKE_MATRIX.md).
   schemas:
+    ServiceIdentity:
+      type: object
+      description: >
+        Identity fields returned by health/readiness/OpenAPI endpoints so the
+        post-deploy smoke matrix can assert the deployed service, version,
+        network, and contract IDs.
+      properties:
+        service:
+          type: string
+          example: elcarehub-indexer
+        version:
+          type: string
+          example: 1.0.0
+        network:
+          type: string
+          enum:
+            - testnet
+            - mainnet
+          example: testnet
+        contractId:
+          type: string
+          nullable: true
+          example: CABC...DEF
+          description: Network-specific marketplace contract ID (testnet vs mainnet)
+      required:
+        - service
+        - version
+        - network
+=======
     Listing:
       type: object
       properties:
@@ -23,6 +65,14 @@ components:
           type: string
           example: "1"
           description: Unique listing ID
+        network:
+          type: string
+          enum:
+            - testnet
+            - mainnet
+          example: testnet
+          description: Network the listing contract is deployed on
+=======
         artist:
           type: string
           example: GABC...XYZ
@@ -82,9 +132,11 @@ components:
           description: Wall-clock last-update time
       required:
         - listingId
+        - network
         - artist
         - owner
         - price
+=======
         - currency
         - collection
         - nftTokenId
@@ -101,6 +153,14 @@ components:
           type: string
           example: "1"
           description: Unique auction ID
+        network:
+          type: string
+          enum:
+            - testnet
+            - mainnet
+          example: testnet
+          description: Network the auction contract is deployed on
+=======
         creator:
           type: string
           example: GABC...XYZ
@@ -158,11 +218,13 @@ components:
           example: 2024-01-15T12:00:00.000Z
       required:
         - auctionId
+        - network
         - creator
         - collection
         - nftTokenId
         - token
         - reservePrice
+=======
         - highestBid
         - highestBidder
         - endTime
@@ -278,6 +340,14 @@ components:
           type: string
           example: CABC...DEF
           description: Deployed collection contract address (network-specific Soroban contract ID)
+        network:
+          type: string
+          enum:
+            - testnet
+            - mainnet
+          example: testnet
+          description: Network the collection contract is deployed on
+=======
         kind:
           type: string
           example: normal_721
@@ -303,12 +373,14 @@ components:
       required:
         - id
         - contractAddress
+        - network
         - kind
         - creator
         - name
         - symbol
         - deployedAtLedger
         - createdAt
+=======
     CollectionStats:
       type: object
       properties:
@@ -527,6 +599,137 @@ components:
             - message
       required:
         - error
+    Bid:
+      type: object
+      properties:
+        bidder:
+          type: string
+          example: GABC...XYZ
+        amount:
+          type: string
+          example: "7.5000000"
+        ledgerSequence:
+          type: integer
+          example: 50000001
+        createdAt:
+          type: string
+          format: date-time
+          example: 2024-01-15T12:00:00.000Z
+      required:
+        - bidder
+        - amount
+        - ledgerSequence
+        - createdAt
+    RoyaltyPayment:
+      type: object
+      properties:
+        recipient:
+          type: string
+          example: GABC...XYZ
+        amount:
+          type: string
+          example: "0.5000000"
+        listingId:
+          type: string
+          example: "1"
+        ledgerSequence:
+          type: integer
+          example: 50000001
+        createdAt:
+          type: string
+          format: date-time
+          example: 2024-01-15T12:00:00.000Z
+      required:
+        - recipient
+        - amount
+        - ledgerSequence
+        - createdAt
+    LedgerGap:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        fromLedger:
+          type: integer
+          example: 50000000
+        toLedger:
+          type: integer
+          example: 50000100
+        status:
+          type: string
+          enum:
+            - Open
+            - Repairing
+            - Repaired
+            - Failed
+        source:
+          type: string
+          enum:
+            - rpc_window_skip
+            - reorg
+            - manual
+        repairJob:
+          $ref: "#/components/schemas/BackfillJob"
+      required:
+        - id
+        - fromLedger
+        - toLedger
+        - status
+        - source
+    BackfillJob:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        gapId:
+          type: integer
+          nullable: true
+          example: 1
+        status:
+          type: string
+          enum:
+            - Pending
+            - Running
+            - Completed
+            - Failed
+            - Cancelled
+        fromLedger:
+          type: integer
+          example: 50000000
+        toLedger:
+          type: integer
+          example: 50000100
+        createdAt:
+          type: string
+          format: date-time
+          example: 2024-01-15T12:00:00.000Z
+        updatedAt:
+          type: string
+          format: date-time
+          example: 2024-01-15T12:00:00.000Z
+      required:
+        - id
+        - status
+        - fromLedger
+        - toLedger
+        - createdAt
+        - updatedAt
+    SyncGapsResponse:
+      type: object
+      properties:
+        gaps:
+          type: array
+          items:
+            $ref: "#/components/schemas/LedgerGap"
+        openGapCount:
+          type: integer
+          example: 2
+      required:
+        - gaps
+        - openGapCount
+=======
   # ── Conditional GET headers (Issue #508) ──────────────────────────────────
   # Reusable header and response definitions for ETag / conditional GET support.
   # Applied to all cacheable endpoints so clients can implement HTTP caching
@@ -560,7 +763,14 @@ components:
         type: string
         example: Accept-Encoding
   responses:
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
     NotModified:
+=======
       description: >
         **304 Not Modified** — The requested representation has not changed
         since the client last fetched it.
@@ -597,8 +807,15 @@ paths:
       tags:
         - Listings
       summary: List all listings
-      description: Returns listings with optional filters. When `limit` or `offset`
-        are supplied the response wraps results in a pagination envelope.
+      description: >
+        Returns listings with optional filters. When `limit` or `offset` are
+        supplied the response wraps results in a pagination envelope.
+        Smoke-checked by the post-deploy route matrix. Public, no
+        authentication required. Expected status: 200. Identity fields to
+        assert: `listingId`, `collection`, `token` (network-specific contract
+        IDs).
+      security: []
+=======
       parameters:
         - schema:
             type: string
@@ -784,6 +1001,13 @@ paths:
       tags:
         - Auctions
       summary: Get a single auction
+      description: >
+        Smoke-checked by the post-deploy route matrix. Public, no
+        authentication required. Expected status: 200 for a known auction ID,
+        404 otherwise. Identity fields to assert: `auctionId`, `collection`,
+        `token` (network-specific contract IDs).
+      security: []
+=======
       parameters:
         - schema:
             type: string
@@ -930,7 +1154,16 @@ paths:
       tags:
         - Collections
       summary: Get collection detail with marketplace stats and recent activity
-      description: Returns the collection metadata plus aggregated marketplace statistics (active listings, sales volume, floor price, unique owners/tokens) and the latest events involving this collection's listings. Cached for 60 s.
+      description: >
+        Returns the collection metadata plus aggregated marketplace statistics
+        (active listings, sales volume, floor price, unique owners/tokens) and
+        the latest events involving this collection's listings. Cached for 60 s.
+        Smoke-checked by the post-deploy route matrix. Public, no
+        authentication required. Expected status: 200 for a known collection
+        address, 404 otherwise. Identity fields to assert:
+        `collection.contractAddress`, `collection.kind`, `collection.creator`.
+      security: []
+=======
       parameters:
         - schema:
             type: string
@@ -1204,7 +1437,9 @@ paths:
       summary: Server-Sent Events stream
       description: Real-time event stream using SSE. Supports `Last-Event-Id` header
         for replay of up to the last 200 events. Returns 503 when the connection
-        limit is reached.
+        limit is reached. Public, no authentication required.
+      security: []
+=======
       responses:
         "200":
           description: SSE stream (text/event-stream)
@@ -1223,6 +1458,11 @@ paths:
       tags:
         - System
       summary: Liveness probe
+      description: >
+        Smoke-checked by the post-deploy route matrix. Public, no
+        authentication required. Expected status: 200. Identity fields to
+        assert: `status`, `service`, `version`, `network`, `contractId`.
+      security: []
       responses:
         "200":
           description: Service is alive
@@ -1235,15 +1475,40 @@ paths:
                     type: string
                     enum:
                       - ok
+                  service:
+                    type: string
+                    example: elcarehub-indexer
+                  version:
+                    type: string
+                    example: 1.0.0
+                  network:
+                    type: string
+                    enum:
+                      - testnet
+                      - mainnet
+                    example: testnet
+                  contractId:
+                    type: string
+                    nullable: true
+                    example: CABC...DEF
+                    description: Network-specific marketplace contract ID
                 required:
                   - status
+                  - service
+                  - version
+                  - network
   /readyz:
     get:
       tags:
         - System
       summary: Readiness probe
-      description: Returns 503 until at least one ledger has been indexed, or if the
-        indexer has stalled.
+      description: >
+        Smoke-checked by the post-deploy route matrix. Public, no
+        authentication required. Expected status: 200 when ready (503 until
+        at least one ledger has been indexed, or if the indexer has stalled).
+        Identity fields to assert: `status`, `lastLedger`, `service`,
+        `version`, `network`, `contractId`.
+      security: []
       responses:
         "200":
           description: Service is ready
@@ -1258,9 +1523,28 @@ paths:
                       - ready
                   lastLedger:
                     type: integer
+                  service:
+                    type: string
+                    example: elcarehub-indexer
+                  version:
+                    type: string
+                    example: 1.0.0
+                  network:
+                    type: string
+                    enum:
+                      - testnet
+                      - mainnet
+                    example: testnet
+                  contractId:
+                    type: string
+                    nullable: true
+                    example: CABC...DEF
                 required:
                   - status
                   - lastLedger
+                  - service
+                  - version
+                  - network
         "503":
           description: Service is not ready or stalled
           content:
@@ -1275,12 +1559,36 @@ paths:
                     type: array
                     items:
                       type: string
+                  service:
+                    type: string
+                    example: elcarehub-indexer
+                  version:
+                    type: string
+                    example: 1.0.0
+                  network:
+                    type: string
+                    enum:
+                      - testnet
+                      - mainnet
+                    example: testnet
+                  contractId:
+                    type: string
+                    nullable: true
+                    example: CABC...DEF
+=======
 
   /sync/gaps:
     get:
       summary: List ledger gaps
-      description: Returns gaps in ledger coverage with optional status/source filters. Use this to monitor missing event windows and track repair progress.
+      description: >
+        Returns gaps in ledger coverage with optional status/source filters.
+        Use this to monitor missing event windows and track repair progress.
+        Authentication: Bearer token required (protected administrative
+        endpoint; not part of the public smoke matrix).
       tags: [Sync]
+      security:
+        - BearerAuth: []
+=======
       parameters:
         - name: status
           in: query
@@ -1318,7 +1626,13 @@ paths:
   /sync/gaps/{id}:
     get:
       summary: Get a single ledger gap
+      description: >
+        Authentication: Bearer token required (protected administrative
+        endpoint).
       tags: [Sync]
+      security:
+        - BearerAuth: []
+=======
       parameters:
         - name: id
           in: path
@@ -1338,7 +1652,13 @@ paths:
   /sync/jobs:
     get:
       summary: List backfill jobs
+      description: >
+        Authentication: Bearer token required (protected administrative
+        endpoint).
       tags: [Sync]
+      security:
+        - BearerAuth: []
+=======
       parameters:
         - name: status
           in: query
@@ -1358,7 +1678,13 @@ paths:
   /sync/jobs/{id}:
     get:
       summary: Get a single backfill job
+      description: >
+        Authentication: Bearer token required (protected administrative
+        endpoint).
       tags: [Sync]
+      security:
+        - BearerAuth: []
+=======
       parameters:
         - name: id
           in: path
@@ -1389,3 +1715,140 @@ paths:
             text/plain:
               schema:
                 type: string
+  /transactions/{hash}:
+    get:
+      tags:
+        - Transactions
+      summary: Look up a transaction by hash
+      description: >
+        Smoke-checked by the post-deploy route matrix. Public, no
+        authentication required. Expected status: 200 for a known hash, 404
+        for an unknown hash. Identity fields to assert: `hash`, `network`,
+        `contractId`, `ledgerSequence`, `status`.
+      security: []
+      parameters:
+        - schema:
+            type: string
+            description: Stellar transaction hash (hex)
+          required: true
+          name: hash
+          in: path
+      responses:
+        "200":
+          description: Transaction lookup result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hash:
+                    type: string
+                    example: 5f1c...9ab2
+                  network:
+                    type: string
+                    enum:
+                      - testnet
+                      - mainnet
+                    example: testnet
+                  contractId:
+                    type: string
+                    nullable: true
+                    example: CABC...DEF
+                    description: Network-specific marketplace contract ID
+                  ledgerSequence:
+                    type: integer
+                    example: 50000001
+                  status:
+                    type: string
+                    example: SUCCESS
+                  events:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/MarketplaceEvent"
+                required:
+                  - hash
+                  - network
+                  - ledgerSequence
+                  - status
+        "404":
+          description: Transaction not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /openapi.json:
+    get:
+      tags:
+        - System
+      summary: OpenAPI document
+      description: >
+        Smoke-checked by the post-deploy route matrix. Public, no
+        authentication required. Expected status: 200. Identity fields to
+        assert: `info.title`, `info.version`, and the presence of the
+        smoke-checked paths (`/listings`, `/auctions/{id}`,
+        `/collections/{address}`, `/health`, `/readyz`, `/transactions/{hash}`).
+      security: []
+      responses:
+        "200":
+          description: OpenAPI specification document
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  openapi:
+                    type: string
+                    example: 3.0.0
+                  info:
+                    type: object
+                    properties:
+                      title:
+                        type: string
+                        example: ElcareHub Indexer API
+                      version:
+                        type: string
+                        example: 1.0.0
+                    required:
+                      - title
+                      - version
+                  paths:
+                    type: object
+                required:
+                  - openapi
+                  - info
+                  - paths
+  /sitemap.xml:
+    get:
+      tags:
+        - System
+      summary: Sitemap
+      description: >
+        Smoke-checked by the post-deploy route matrix where relevant. Public,
+        no authentication required. Expected status: 200 with
+        `application/xml` content type.
+      security: []
+      responses:
+        "200":
+          description: XML sitemap
+          content:
+            application/xml:
+              schema:
+                type: string
+  /robots.txt:
+    get:
+      tags:
+        - System
+      summary: Robots directives
+      description: >
+        Smoke-checked by the post-deploy route matrix where relevant. Public,
+        no authentication required. Expected status: 200 with `text/plain`
+        content type.
+      security: []
+      responses:
+        "200":
+          description: robots.txt contents
+          content:
+            text/plain:
+              schema:
+                type: string
+=======
