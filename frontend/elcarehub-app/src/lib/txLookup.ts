@@ -25,6 +25,29 @@
 //   This module never handles secret keys or XDR signing.  It only reads
 //   public data (transaction status, indexed events) from the RPC and
 //   indexer endpoints.
+//
+// Post-deploy smoke route matrix (Issue #1215):
+//   Transaction lookup is a public, unauthenticated read and is part of the
+//   post-deploy smoke route matrix.  Manual or scripted checks should verify:
+//
+//   | Check                         | Request / route                                   | Expected status | Identity fields to assert                                   | Auth |
+//   |-------------------------------|---------------------------------------------------|-----------------|-------------------------------------------------------------|------|
+//   | Indexer transaction lookup    | GET {indexerUrl}/transactions/{hash}              | 200             | `hash` (64-char hex, equals requested hash), `network`      | None |
+//   | Indexer transaction not found | GET {indexerUrl}/transactions/{unknownHash}       | 404             | (no body required; client maps 404 → null)                  | None |
+//   | RPC transaction status        | Soroban RPC `getTransaction(hash)`                | 200             | `status` (SUCCESS/FAILED/NOT_FOUND), `ledger`               | None |
+//   | Frontend tx recovery page     | /tx/{hash}                                        | 200             | rendered hash, chain status, explorer URL                   | None |
+//
+//   Notes for scripted checks:
+//     - `hash` must match /^[0-9a-fA-F]{64}$/ (see isValidTxHash); invalid
+//       hashes short-circuit to chainStatus "not_found" with a lookupError.
+//     - The indexer response `network` field is cross-checked against the
+//       expected network passphrase; a mismatch yields chainStatus
+//       "wrong_network" (never a silent success).
+//     - `explorer_url` is returned by the indexer when present, otherwise
+//       derived as https://stellar.expert/explorer/{mainnet|testnet}/tx/{hash}.
+//     - A 404 from the indexer is not an error: the RPC remains the source of
+//       truth for chainStatus and indexerStatus resolves to "not_found" or
+//       "pending" (staleIndexer = true when chain succeeded).
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { SorobanRpc } from "@stellar/stellar-sdk";
@@ -265,7 +288,14 @@ export async function lookupTxOnRpc(
 
 // ── Indexer lookup ────────────────────────────────────────────────────────────
 
-/** Shape the indexer returns for GET /transactions/:hash */
+/**
+ * Shape the indexer returns for GET /transactions/:hash.
+ *
+ * Smoke-check identity fields:
+ *   - `hash`     : must equal the requested 64-char hex transaction hash
+ *   - `network`  : "testnet" | "mainnet" (validated against expectedNetwork)
+ *   - `explorer_url` : optional; falls back to buildExplorerUrl()
+ */
 interface IndexerTxResponse {
   hash: string;
   chain_status?: string;
@@ -279,6 +309,10 @@ interface IndexerTxResponse {
 
 /**
  * Queries the ELCARE-HUB indexer for transaction enrichment data.
+ *
+ * Endpoint: GET {indexerUrl}/transactions/{hash}  (public, no auth required)
+ * Expected status: 200 with a JSON body whose `hash` equals the requested
+ * hash; 404 when the transaction is unknown to the indexer.
  *
  * Returns null when the indexer is unreachable or returns 404.
  * The caller uses RPC data as the source of truth for chainStatus.
@@ -352,6 +386,11 @@ export async function lookupTx(
       lookupError: "Invalid transaction hash — must be 64 hexadecimal characters.",
     };
   }
+
+  // Smoke-check note: this lookup path performs no authentication.  The
+  // returned `hash` echoes the requested hash and `network` reports the
+  // network the indexer (or config fallback) is bound to, so post-deploy
+  // checks can assert contract/network configuration without credentials.
 
   // Run RPC poll and indexer query concurrently
   const [rpcResult, indexerData] = await Promise.allSettled([
