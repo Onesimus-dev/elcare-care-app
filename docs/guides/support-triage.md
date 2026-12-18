@@ -10,6 +10,7 @@ This guide defines safe diagnostic collection for support requests, severity cla
 - [Safe Diagnostic Collection](#safe-diagnostic-collection)
 - [Support Request Template](#support-request-template)
 - [Frontend Copy-Diagnostic Action](#frontend-copy-diagnostic-action)
+- [Frontend Diagnostic Export Template](#frontend-diagnostic-export-template)
 - [Severity Classification](#severity-classification)
 - [Escalation Paths](#escalation-paths)
 - [Transaction State Distinctions](#transaction-state-distinctions)
@@ -176,6 +177,65 @@ it('does not include private keys in diagnostic payload', () => {
   expect(serialized).not.toMatch(/pk_live_[a-zA-Z0-9]+/); // Magic.link API key format
   expect(serialized).not.toMatch(/authorization.*Bearer/i); // Bearer tokens
 });
+```
+
+---
+
+## Frontend Diagnostic Export Template
+
+> Issue #1250 · Schema: `elcarehub.diagnostic-export.v1` · Implementation: [`frontend/elcarehub-app/src/lib/diagnostic-redaction.ts`](../../frontend/elcarehub-app/src/lib/diagnostic-redaction.ts) · Tests: [`frontend/elcarehub-app/src/__tests__/diagnostic-redaction.test.ts`](../../frontend/elcarehub-app/src/__tests__/diagnostic-redaction.test.ts)
+
+When users export a support diagnostic bundle from the frontend, the bundle MUST be constructed exclusively through `createSupportDiagnosticExport()` using a strict allowlist. No raw wallet-extension objects, browser storage dumps, or request header maps may be serialized into the export.
+
+### Allowed Fields
+
+| Field | Required | Format / Validation | Notes |
+|---|---|---|---|
+| `schemaVersion` | Yes | Literal `"elcarehub.diagnostic-export.v1"` | Identifies bundle format for triage tooling |
+| `timestamp` | Yes | ISO-8601 UTC timestamp | Time the diagnostic bundle was generated |
+| `appVersion` | Yes | Semver / build string (default `NEXT_PUBLIC_APP_VERSION` or `"unknown"`) | Passed through `redactSensitiveData()` |
+| `route` | Yes | Pathname only (e.g. `"/listings/42"`) | Normalized via `sanitizeRoute()`; origin, query strings (`?token=...`), and `#` fragments are stripped |
+| `network` | Yes | `"testnet"` \| `"mainnet"` \| `"unknown"` | Identifies Stellar network (`NEXT_PUBLIC_STELLAR_NETWORK`) |
+| `indexerStatus` | Yes | `{ "status": "ok" \| "degraded" \| "down" \| "unknown", "lagLedgers"?: number \| null }` | Mirrors `IndexerHealthSnapshot` from `lib/indexerStatus.ts` (`/health`) |
+| `txHash` | Optional | 64-character lowercase hex SHA-256 Stellar tx hash | Validated via `sanitizeTxHash()`; any non-64-hex value (such as a `S...` secret key) is silently dropped |
+| `errorCode` | Yes | Sanitized error identifier (e.g. `"Contract#23"`, `"RATE_LIMIT_EXCEEDED"`) | Passed through `redactSensitiveData()`; defaults to `"UNKNOWN_ERROR"` |
+| `errorMessage` | Optional | Sanitized human-readable summary | Passed through `redactSensitiveData()` (redacts keys, tokens, auth headers, seed phrases, emails) |
+| `requestId` | Optional | Application correlation ID (`X-Request-Id`) | Ties support ticket to indexer structured logs |
+| `walletType` | Optional | Provider label (`"Freighter"`, `"LOBSTR"`, `"Magic.link"`) | Name only — never extension state or account secrets |
+
+### Prohibited Fields (Never Included)
+
+| Prohibited Data | Why Prohibited | Enforcement |
+|---|---|---|
+| Private keys / Stellar secret seeds (`S...`, 56-char SEP-23 base32) | Irreversible full account compromise | Omitted from allowlist; `redactPrivateKeys()` + `sanitizeTxHash()` block accidental inclusion |
+| Seed / recovery phrases (12-, 15-, 18-, 21-, or 24-word BIP-39 mnemonics) | Permanent multi-account takeover | Omitted from allowlist; `redactSeedPhrases()` strips labeled and standalone phrases |
+| Email addresses (when not explicitly needed for Magic.link recovery) | Unnecessary PII exposure in support tickets/logs | Omitted from allowlist; `redactEmails()` strips emails from free-text fields |
+| Full authentication headers (`Authorization`, `Proxy-Authorization`, `X-Operator-Token`, `X-Admin-Token`, `X-API-Key`, `Cookie`, `Set-Cookie`) | Session hijacking and privilege escalation | Omitted from allowlist; `redactAuthHeaders()` + `redactBearerTokens()` scrub accidental pastes |
+| Magic.link API keys (`pk_live_*`, `pk_test_*`) and session tokens | Credential leakage and session replay | Omitted from allowlist; `redactMagicApiKeys()` scrubs accidental pastes |
+| Raw URLs with query strings or fragments (`?operator_token=...`, `?token=...`) | Credential leakage via URL params | `sanitizeRoute()` strips query strings and fragments before export |
+| Wallet-extension internal state, raw signed XDRs with auth secrets, `localStorage`/`sessionStorage` dumps | May expose extension metadata, tokens, or PII | Never read or serialized by `createSupportDiagnosticExport()` |
+
+### Sample Support Diagnostic Export
+
+The following sample export conforms to `elcarehub.diagnostic-export.v1` and is verified by `frontend/elcarehub-app/src/__tests__/diagnostic-redaction.test.ts` to contain only allowed fields and pass all redaction checks idempotently (`redactSensitiveData(json) === json`):
+
+```json
+{
+  "schemaVersion": "elcarehub.diagnostic-export.v1",
+  "timestamp": "2026-12-17T20:00:00.000Z",
+  "appVersion": "1.2.3",
+  "route": "/listings/42",
+  "network": "testnet",
+  "indexerStatus": {
+    "status": "degraded",
+    "lagLedgers": 12
+  },
+  "txHash": "a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890",
+  "errorCode": "Contract#23",
+  "errorMessage": "Insufficient token balance to complete purchase",
+  "requestId": "req_0192837465",
+  "walletType": "Freighter"
+}
 ```
 
 ---
@@ -440,3 +500,4 @@ Do not ask the user to re-upload the same content — a re-upload does not clear
 |---|---|
 | 2026-08-26 | Initial support triage guide (Issue #347) |
 | 2026-12-17 | Added triage examples: wallet mismatch, stuck transaction, incorrect display, moderation appeal, suspected financial discrepancy |
+| 2026-12-17 | Added Frontend Diagnostic Export Template (`elcarehub.diagnostic-export.v1`) with allowed/prohibited field tables and redaction-tested sample bundle (Issue #1250) |
