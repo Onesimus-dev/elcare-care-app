@@ -24,7 +24,11 @@ import { badRequest, internalError } from './errors.js';
 import { lightRateLimiter, strictRateLimiter, sseConcurrencyGuard } from './rate-limit-middleware.js';
 import { isValidStellarAddress, STELLAR_ADDRESS_ERROR } from '../stellar-address.js';
 import { classifyEvent, isWalletInvolved, EVENT_CLASSIFICATIONS } from '../notification/index.js';
-import { buildNotification, type IndexerNotification } from '../notification/index.js';
+import {
+  buildNotification,
+  type IndexerNotification,
+} from '../notification/index.js';
+import { markRead } from '../notification/notification-states.js';
 
 const router = Router();
 
@@ -280,6 +284,63 @@ router.get(
       res.json(serialise({ total, urgentCount, recent }));
     } catch (err) {
       next(internalError('Failed to fetch notification summary'));
+    }
+  }
+);
+
+// ── POST /wallets/:address/notifications/:id/read ─────────────────────────────
+//
+// Marks a persisted Notification row as Read (Delivered → Read transition).
+// The wallet in the URL must own the notification (targetWallet check).
+// Returns the updated status so the frontend can optimistically update its UI.
+//
+// Issue #1262: explicit state transition — delivered → read.
+
+router.post(
+  '/wallets/:address/notifications/:id/read',
+  strictRateLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    const address = req.params.address as string;
+    const idRaw   = req.params.id as string;
+
+    if (!isValidStellarAddress(address)) {
+      return next(badRequest(STELLAR_ADDRESS_ERROR));
+    }
+
+    const dbId = parseInt(idRaw, 10);
+    if (!Number.isFinite(dbId) || dbId < 1) {
+      return next(badRequest('notification id must be a positive integer'));
+    }
+
+    try {
+      // Verify ownership before accepting the state change
+      const existing = await prisma.notification.findUnique({
+        where: { id: dbId },
+        select: { id: true, targetWallet: true, status: true, notificationId: true },
+      });
+
+      if (!existing) {
+        return res.status(404).json({ error: 'Notification not found' });
+      }
+      if (existing.targetWallet.toLowerCase() !== address.toLowerCase()) {
+        return res.status(403).json({ error: 'Notification does not belong to this wallet' });
+      }
+
+      const result = await markRead(dbId);
+
+      if (!result.success && result.reason === 'invalid_transition') {
+        return res.status(409).json({
+          error: `Cannot mark as read from state '${result.status}'`,
+          status: result.status,
+        });
+      }
+      if (!result.success) {
+        return next(internalError('Failed to update notification state'));
+      }
+
+      return res.json({ id: dbId, notificationId: existing.notificationId, status: result.status });
+    } catch {
+      return next(internalError('Failed to mark notification as read'));
     }
   }
 );

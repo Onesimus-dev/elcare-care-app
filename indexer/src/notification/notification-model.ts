@@ -4,9 +4,97 @@
  * Typed notification payload model for the indexer notification stream.
  * The /wallets/:address/notifications endpoint returns these payloads.
  * The /notifications/stream SSE endpoint emits them as JSON.
+ *
+ * Issue #1262 — Notification Delivery States
+ * ------------------------------------------
+ * This module owns the full notification lifecycle:
+ *
+ *   pending ──► delivered ──► read
+ *       │
+ *       ├──► duplicate   (dedup key already exists for this wallet+event)
+ *       └──► expired     (TTL elapsed — default 30 days)
+ *
+ * See docs/guides/notification-delivery-states.md for the complete state
+ * diagram, deduplication rules, retention policy, and wallet-privacy notes.
  */
 
 import { EventClassification, EventPriority, EventDomain } from './event-priority.js';
+
+// ── Delivery state ─────────────────────────────────────────────────────────────
+
+/**
+ * Every persisted notification moves through a well-defined state machine.
+ * Values are intentionally kept lower-case to match the Prisma enum strings
+ * and the JSON representation consumed by the frontend.
+ *
+ * Allowed transitions (write-once terminal states: duplicate, expired, read):
+ *
+ *   pending  → delivered  (delivery channel confirmed receipt)
+ *   pending  → duplicate  (dedup check fired; surviving row already exists)
+ *   pending  → expired    (TTL sweep: expiresAt < now, still Pending)
+ *   delivered → read      (wallet owner marked it read)
+ *   delivered → expired   (edge: delivered but never read and TTL elapsed)
+ */
+export type NotificationDeliveryStatus =
+  | 'pending'
+  | 'delivered'
+  | 'read'
+  | 'expired'
+  | 'duplicate';
+
+/**
+ * Deduplication key for a notification record.
+ * Matches the `notificationId` field written to the `Notification` table and
+ * the `id` field on the in-memory IndexerNotification DTO.
+ *
+ * Format: "<eventType>:<resourceId|global>:<ledgerSequence>"
+ *
+ * Two IndexerNotification objects are considered the same notification if and
+ * only if their `id` fields are equal.  Downstream code must not construct
+ * this key independently — always call `notificationDedupKey`.
+ */
+export function notificationDedupKey(
+  eventType: string,
+  resourceId: string | null,
+  ledgerSequence: number
+): string {
+  return `${eventType}:${resourceId ?? 'global'}:${ledgerSequence}`;
+}
+
+/**
+ * Returns true when a notification in the given state can legally transition to
+ * `next`.  Callers should check this before writing a state update to prevent
+ * illegal backward transitions (e.g. un-reading a read notification).
+ */
+export function isValidTransition(
+  current: NotificationDeliveryStatus,
+  next: NotificationDeliveryStatus
+): boolean {
+  const ALLOWED: Record<NotificationDeliveryStatus, ReadonlyArray<NotificationDeliveryStatus>> = {
+    pending:   ['delivered', 'duplicate', 'expired'],
+    delivered: ['read', 'expired'],
+    read:      [],         // terminal
+    expired:   [],         // terminal
+    duplicate: [],         // terminal
+  };
+  return (ALLOWED[current] as NotificationDeliveryStatus[]).includes(next);
+}
+
+/**
+ * Default TTL for a notification record in milliseconds (30 days).
+ * After this period, Pending or Delivered rows are eligible for expiry by
+ * the TTL sweep worker.
+ */
+export const NOTIFICATION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+
+/**
+ * Compute the `expiresAt` timestamp for a new notification record.
+ * Accepts an optional `now` parameter so callers in tests can inject a
+ * deterministic clock.
+ */
+export function notificationExpiresAt(now: Date = new Date()): Date {
+  return new Date(now.getTime() + NOTIFICATION_TTL_MS);
+}
 
 // ── Core notification type ────────────────────────────────────────────────────
 
