@@ -123,3 +123,26 @@ curl -s "http://localhost:4000/search"
 curl -s "http://localhost:4000/search?q=benin&limit=51"
 # {"error":{"code":"BAD_REQUEST","message":"limit: Too big: expected number to be <=50","class":"CLIENT_ERROR","requestId":"…","retryable":false}}
 ```
+
+---
+
+## 5. Operator Guidance: Rejected Expensive Queries
+
+> **Issue #1263.** Source of truth: [`indexer/src/api/query-cost.ts`](../../indexer/src/api/query-cost.ts) and [`indexer/tests/query-cost.test.ts`](../../indexer/tests/query-cost.test.ts).
+
+When a caller receives `400 QUERY_TOO_EXPENSIVE`, the request exceeded the configured cost budget before reaching PostgreSQL:
+
+| Budget / Factor | Default | Mitigation to advise caller |
+|---|---|---|
+| Public budget (`QUERY_COST_BUDGET_PUBLIC`) | `60` | Narrow filters, lower `limit`, or switch to cursor pagination. |
+| Operator budget (`QUERY_COST_BUDGET_OPERATOR`) | `200` | Authenticate with an operator token only for approved admin/analytics workflows. |
+| FTS search (`QUERY_COST_FTS_SEARCH`) | `25` | Remove unnecessary extra filters when combining with `search` / `q`. |
+| Deep offset (`QUERY_COST_DEEP_OFFSET`, `offset > 1000`) | `15` | Replace `offset` pagination with `cursor` + `cursor_ledger`. |
+| Large page (`QUERY_COST_MEDIUM_PAGE`, `limit > 50`) | `10` | Page through results with `limit=20` or `limit=50`. |
+| Cross-entity search (`QUERY_COST_CROSS_ENTITY`) | `15` per extra type | Specify a single `types=` bucket on `GET /search`, or use `GET /listings` directly for listing-only queries. |
+
+### Recommended routes for large result sets
+
+- **Listings:** Use `GET /listings` with `cursor` / `cursor_ledger` instead of deep `offset`.
+- **Artist / owner / collection lookups:** Use exact indexed filters (`?artist=`, `?owner=`, `?collection=`) instead of `?search=`.
+- **Live cost inspection:** Operators can query `GET /admin/query-cost` to verify active weights and budgets.
