@@ -115,7 +115,7 @@ export function MagicWalletModal({ isOpen, onClose }: MagicWalletModalProps) {
                         type="button"
                         onClick={onClose}
                         aria-label="Close Magic wallet dialog"
-                        className="rounded-full p-2 text-gray-400 hover:bg-gray-100 hover:text-midnight-900 transition-colors"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-gray-400 hover:bg-gray-100 hover:text-midnight-900 transition-colors"
                     >
                         <X size={20} aria-hidden="true" />
                     </button>

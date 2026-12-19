@@ -81,7 +81,7 @@ export function SearchFilter({
             />
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
             <button
               type="button"
               onClick={() => setShowFilters(!showFilters)}

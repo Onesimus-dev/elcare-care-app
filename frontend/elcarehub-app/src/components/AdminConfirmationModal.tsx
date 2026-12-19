@@ -119,7 +119,7 @@ export function AdminConfirmationModal({
             type="button"
             onClick={onClose}
             aria-label="Cancel and close dialog"
-            className="rounded-full p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 disabled:pointer-events-none disabled:opacity-40"
+            className="-m-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 disabled:pointer-events-none disabled:opacity-40"
             disabled={isProcessing}
           >
             <X className="h-5 w-5" aria-hidden="true" />

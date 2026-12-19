@@ -38,10 +38,19 @@ function TwitterXIcon({ size = 16 }: { size?: number }) {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+const FALLBACK_TITLE = "Untitled artwork";
+
+function resolveShareTitle(title?: string): string {
+  const trimmed = (title ?? "").trim();
+  return trimmed || FALLBACK_TITLE;
+}
+
 function buildTweetUrl(title: string, price: string, listingUrl: string): string {
-  const text = price
-    ? `Check out "${title}" — ${price} on Elcare-Hub 🎨`
-    : `Check out "${title}" on Elcare-Hub 🎨`;
+  const safeTitle = resolveShareTitle(title);
+  const safePrice = (price ?? "").trim();
+  const text = safePrice
+    ? `Check out "${safeTitle}" — ${safePrice} on Elcare-Hub 🎨`
+    : `Check out "${safeTitle}" on Elcare-Hub 🎨`;
   const params = new URLSearchParams({
     text,
     url: listingUrl,
@@ -91,15 +100,17 @@ export function SocialShare({
     setTimeout(() => setCopied(false), 2000);
   }, [resolveUrl]);
 
+  const shareTitle = resolveShareTitle(title);
+
   const handleTwitterShare = useCallback(() => {
     const target = resolveUrl();
-    const tweetUrl = buildTweetUrl(title, price, target);
+    const tweetUrl = buildTweetUrl(shareTitle, price, target);
     window.open(tweetUrl, "_blank", "noopener,noreferrer,width=550,height=420");
-  }, [title, price, resolveUrl]);
+  }, [shareTitle, price, resolveUrl]);
 
   return (
     <div
-      className={`flex items-center gap-2 ${className}`}
+      className={`flex items-center gap-3 ${className}`}
       data-testid="social-share"
     >
       {imageUrl && (
@@ -115,9 +126,9 @@ export function SocialShare({
       <button
         type="button"
         onClick={handleTwitterShare}
-        aria-label={`Share "${title}" on X (Twitter)`}
+        aria-label={`Share "${shareTitle}" on X (Twitter)`}
         data-testid="share-twitter-btn"
-        className="flex items-center gap-2 h-11 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 text-xs font-bold text-white/60 hover:text-white transition-all"
+        className="flex items-center justify-center gap-2 h-11 min-w-11 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 text-xs font-bold text-white/60 hover:text-white transition-all"
       >
         <TwitterXIcon size={14} />
         <span className="hidden sm:inline">Share</span>
@@ -129,7 +140,7 @@ export function SocialShare({
         onClick={handleCopyLink}
         aria-label="Copy listing link to clipboard"
         data-testid="share-copy-btn"
-        className="flex items-center gap-2 h-11 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 text-xs font-bold transition-all"
+        className="flex items-center justify-center gap-2 h-11 min-w-11 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 text-xs font-bold transition-all"
         aria-pressed={copied}
       >
         {copied ? (

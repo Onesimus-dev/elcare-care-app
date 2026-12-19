@@ -13,6 +13,7 @@ import { Inbox, Clock, CheckCircle, XCircle, MoreVertical, ArrowUpRight, History
 import { WalletGuard } from "@/components/WalletGuard";
 import { SUPPORTED_TOKENS } from "@/config/tokens";
 import { OfferStatusBadge } from "@/components/OfferStatusBadge";
+import { Breadcrumb } from "@/components/Breadcrumb";
 import { clsx } from "clsx";
 import Link from "next/link";
 
@@ -110,6 +111,14 @@ export default function IncomingOffersPage() {
 
       <WalletGuard actionName="To access your offer inbox">
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+
+          <Breadcrumb
+            items={[
+              { label: "Offers", href: "/offers" },
+              { label: "Incoming" },
+            ]}
+            className="mb-8"
+          />
 
           {/* Header — Heritage Glow Design */}
           <div className="relative mb-12 overflow-hidden rounded-[3rem] bg-midnight-900 border border-white/5 shadow-2xl p-8 sm:p-12">

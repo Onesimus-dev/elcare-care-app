@@ -943,7 +943,7 @@ export default function AuctionDetailPage() {
           <Breadcrumb
             items={[
               { label: "Auctions", href: "/auctions" },
-              { label: artworkTitle },
+              { label: artworkTitle, isCurrent: true },
             ]}
           />
         </div>

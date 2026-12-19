@@ -97,12 +97,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     new Set(
       listings
         .map((l: any) => l.artist as string | undefined)
-        .filter((a): a is string => typeof a === 'string' && a.length > 0)
+        .filter((a): a is string => isValidId(a))
     )
   )
 
   const profilePages = artistAddresses.map((address) => ({
-    url: `${baseUrl}/profile/${address}`,
+    url: `${baseUrl}/profile/${encodeURIComponent(address)}`,
     lastModified: new Date(),
     changeFrequency: 'weekly' as const,
     priority: 0.8,

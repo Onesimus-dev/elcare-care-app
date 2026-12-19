@@ -133,7 +133,10 @@ export function FilterSidebar({ filters, dispatch, isOpen, setIsOpen, recentArti
               <legend className="text-sm font-medium text-gray-900">Status</legend>
               <div className="space-y-2">
                 {statuses.map((status) => (
-                  <label key={status} className="flex items-center gap-3 cursor-pointer">
+                  <label
+                    key={status}
+                    className="touch-target flex min-h-[44px] cursor-pointer items-center gap-3 py-2"
+                  >
                     <input
                       type="radio"
                       name="status"

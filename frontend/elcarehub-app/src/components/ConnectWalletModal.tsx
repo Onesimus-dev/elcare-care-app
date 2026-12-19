@@ -126,7 +126,7 @@ function WalletRow({
           <p className="text-[11px] text-gray-400 mt-0.5 leading-tight">{installHint}</p>
         </div>
         <a href={installHref} target="_blank" rel="noopener noreferrer"
-          className="shrink-0 flex items-center gap-1 text-xs font-bold text-brand-500 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-1 rounded"
+          className="shrink-0 inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded px-2 text-xs font-bold text-brand-500 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-1"
           aria-label={`Install ${name} wallet extension (opens in new tab)`}>
           Install <ExternalLink size={12} aria-hidden="true" />
         </a>
@@ -135,7 +135,7 @@ function WalletRow({
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <button
         type="button"
         onClick={onConnect}
@@ -150,7 +150,7 @@ function WalletRow({
         }
         aria-busy={isConnecting || undefined}
         aria-describedby={error ? errorPanelId : undefined}
-        className={`group relative flex w-full items-center gap-4 rounded-2xl border-2 p-4 text-left transition-all duration-300 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2
+        className={`group relative flex min-h-[44px] w-full items-center gap-4 rounded-2xl border-2 p-4 text-left transition-all duration-300 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2
           ${error ? "border-red-200 bg-red-50/20" : `border-gray-100 ${border}`}`}
       >
         <div className={`flex h-12 w-12 items-center justify-center rounded-xl flex-shrink-0 transition-colors ${iconBg} ${iconHov}`}
@@ -372,13 +372,13 @@ export function ConnectWalletModal({ isOpen, onClose }: ConnectWalletModalProps)
               type="button"
               onClick={handleClose}
               aria-label="Close wallet connection dialog"
-              className="rounded-full p-2 text-gray-700 hover:bg-gray-100 hover:text-midnight-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-1"
+              className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-gray-700 hover:bg-gray-100 hover:text-midnight-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-1"
             >
               <X size={20} aria-hidden="true" />
             </button>
           </div>
 
-          <div className="p-6 pt-4 max-h-[82vh] overflow-y-auto space-y-3">
+          <div className="p-6 pt-4 max-h-[82vh] overflow-y-auto space-y-4">
 
             {/* Connected state */}
             {isConnected ? (
@@ -460,7 +460,7 @@ export function ConnectWalletModal({ isOpen, onClose }: ConnectWalletModalProps)
                 />
 
                 {/* Magic */}
-                <div className="space-y-2">
+                <div className="space-y-3">
                   <button
                     type="button"
                     onClick={handleMagic}
@@ -468,7 +468,7 @@ export function ConnectWalletModal({ isOpen, onClose }: ConnectWalletModalProps)
                     data-testid="wallet-option-magic"
                     aria-label="Connect with Magic Wallet using email or passkey"
                     aria-busy={magic.isConnecting || undefined}
-                    className="group relative flex w-full items-center gap-4 rounded-2xl border-2 border-gray-100 p-4 text-left hover:border-purple-300 hover:bg-purple-50/30 transition-all duration-300 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 focus-visible:ring-offset-2"
+                    className="group relative flex min-h-[44px] w-full items-center gap-4 rounded-2xl border-2 border-gray-100 p-4 text-left hover:border-purple-300 hover:bg-purple-50/30 transition-all duration-300 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 focus-visible:ring-offset-2"
                   >
                     <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-purple-100 text-purple-600 group-hover:bg-purple-500 group-hover:text-white transition-colors flex-shrink-0"
                       aria-hidden="true">

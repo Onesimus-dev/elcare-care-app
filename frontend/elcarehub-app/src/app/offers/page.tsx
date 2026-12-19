@@ -145,6 +145,14 @@ export default function OffersPage() {
       <WalletGuard actionName="To access your offers dashboard">
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
 
+          <Breadcrumb
+            items={[
+              { label: "Home", href: "/" },
+              { label: "My Offers" },
+            ]}
+            className="mb-8"
+          />
+
           {/* Header — Heritage Glow Design */}
           <div className="relative mb-12 overflow-hidden rounded-[3rem] bg-midnight-900 border border-white/5 shadow-2xl p-8 sm:p-12">
             <div className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-brand-500/10 blur-[100px]" />

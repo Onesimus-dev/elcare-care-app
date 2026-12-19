@@ -48,21 +48,21 @@ export function WalletMenu({
       className={`flex flex-col gap-2 p-4 bg-midnight-900/50 backdrop-blur-md border border-white/10 rounded-2xl shadow-xl ${className}`}
     >
       {/* Address & Copy */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-3 sm:gap-4">
+        <div className="flex min-w-0 items-center gap-2">
           <div
-            className="p-2 rounded-lg bg-brand-500/20 text-brand-400"
+            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg bg-brand-500/20 text-brand-400"
             aria-hidden="true"
           >
             <Wallet size={16} aria-hidden="true" />
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="text-[10px] uppercase tracking-widest text-white/40 font-bold">
               Wallet Address
             </p>
             {/* Visible truncated address + sr-only full address */}
             <p
-              className="text-sm font-mono text-white/90"
+              className="truncate text-sm font-mono text-white/90"
               aria-hidden="true"
             >
               {truncatedAddress}
