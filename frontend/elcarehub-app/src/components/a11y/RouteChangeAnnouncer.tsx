@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 export function RouteChangeAnnouncer() {
   const pathname = usePathname();
   const previousPathname = useRef<string | null>(null);
+  const lastAnnouncement = useRef<string>("");
   const [announcement, setAnnouncement] = useState("");
 
   useEffect(() => {
@@ -20,7 +21,12 @@ export function RouteChangeAnnouncer() {
 
     previousPathname.current = pathname;
     const heading = document.querySelector<HTMLElement>("#main-content h1");
-    setAnnouncement(heading?.textContent?.trim() || document.title);
+    const nextAnnouncement =
+      heading?.textContent?.trim() || document.title?.trim() || pathname;
+
+    if (nextAnnouncement === lastAnnouncement.current) return;
+    lastAnnouncement.current = nextAnnouncement;
+    setAnnouncement(nextAnnouncement);
   }, [pathname]);
 
   return (
