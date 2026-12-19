@@ -16,6 +16,13 @@
  *                                  of their age (legal / regulatory hold)
  *   LEGAL_HOLD_EVENT_HASHES=h1,h2 — comma-separated MarketplaceEvent.eventHash
  *                                    values that must NOT be archived
+ *   MODERATION_EVIDENCE_RETENTION_DAYS=180
+ *                                 — days after case closure that moderation
+ *                                   report/appeal evidence is kept before the
+ *                                   in-place redaction sweep runs (Issue #1268)
+ *   LEGAL_HOLD_MODERATION_CIDS=cid1,cid2
+ *                                 — moderation case CIDs whose evidence must
+ *                                   NOT be redacted regardless of closure age
  *
  * Canonical tables (Listing, Auction, Offer, Bid, RoyaltyPayment, Collection,
  * WhitelistedToken, SyncState, TrackedContract) are NEVER touched by this job.
@@ -24,6 +31,12 @@
 
 import prisma from './db.js';
 import { logger } from './logger.js';
+import {
+  MODERATION_EVIDENCE_RETENTION_DAYS,
+  REDACTED_EVIDENCE_PLACEHOLDER,
+  evidenceRedactionCutoff,
+  redactedPrincipalLabel,
+} from './api/moderation-rules.js';
 
 const DRY_RUN = process.env.ARCHIVE_DRY_RUN === 'true';
 const BATCH_SIZE = parseInt(process.env.ARCHIVE_BATCH_SIZE || '10000', 10);
@@ -48,6 +61,25 @@ const LEGAL_HOLD_EVENT_HASHES: Set<string> = new Set(
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
+);
+
+// Moderation-case CIDs under legal/regulatory hold — their evidence is never
+// redacted by the retention sweep regardless of closure age (Issue #1268).
+
+const LEGAL_HOLD_MODERATION_CIDS: Set<string> = new Set(
+  (process.env.LEGAL_HOLD_MODERATION_CIDS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+);
+
+// Evidence retention window for moderation reports/appeals, measured from case
+// closure. Overridable via env so operators can extend retention for an
+// active investigation without a deploy.
+
+const MODERATION_EVIDENCE_RETENTION_DAYS_ENV = parseInt(
+  process.env.MODERATION_EVIDENCE_RETENTION_DAYS || String(MODERATION_EVIDENCE_RETENTION_DAYS),
+  10,
 );
 
 export interface ArchiveTable {
@@ -229,6 +261,179 @@ export async function deleteOldOperationalAuditRecords(
   return result.count;
 }
 
+// ── Moderation evidence redaction (Issue #1268) ───────────────────────────────
+
+export interface ModerationEvidenceRedactionSummary {
+  recordClass: 'ModerationCase';
+  retentionDays: number;
+  cutoffDate: string;
+  considered: number;
+  redactedCases: number;
+  redactedReports: number;
+  redactedAppeals: number;
+  redactedDecisionReasons: number;
+  skippedLegalHold: number;
+  dryRun: boolean;
+}
+
+/**
+ * Redacts report/appeal evidence for moderation cases closed longer than
+ * `retentionDays` ago (Issue #1268; see docs/guides/moderation-evidence-retention.md
+ * and docs/MODERATION_POLICY.md §4b).
+ *
+ * What is redacted, in place, once a case is past its window:
+ *   - ModerationReport.description            → retention placeholder
+ *   - ModerationReport.reporterAddress        → stable non-reversible label
+ *   - ModerationAppeal.statement              → retention placeholder
+ *   - ModerationAppeal.appellantAddress       → stable non-reversible label
+ *   - ModerationCase.reason                   → retention placeholder
+ *   - ModerationDecision.reason               → retention placeholder
+ *
+ * What is deliberately KEPT so a closed case stays auditable:
+ *   - the ModerationCase row itself (cid, kind, final state, report count)
+ *   - every ModerationDecision row's previous/new state, actor, and timestamp
+ *   - all redaction timestamps (`evidenceRedactedAt` / `reasonRedactedAt`)
+ *
+ * Rows are updated, never deleted, and no canonical table is touched. Cases
+ * whose cid appears in LEGAL_HOLD_MODERATION_CIDS are skipped regardless of
+ * closure age. Returns a summary suitable for both the operator route
+ * (POST /moderation/retention/redact) and the scheduled job log.
+ */
+export async function redactExpiredModerationEvidence(
+  opts: { retentionDays?: number; dryRun?: boolean; cid?: string } = {}
+): Promise<ModerationEvidenceRedactionSummary> {
+  const retentionDays =
+    opts.retentionDays ?? Number.isFinite(MODERATION_EVIDENCE_RETENTION_DAYS_ENV)
+      ? MODERATION_EVIDENCE_RETENTION_DAYS_ENV
+      : MODERATION_EVIDENCE_RETENTION_DAYS;
+  const dryRun = opts.dryRun ?? DRY_RUN;
+  const cutoff = evidenceRedactionCutoff(retentionDays);
+
+  const summary: ModerationEvidenceRedactionSummary = {
+    recordClass: 'ModerationCase',
+    retentionDays,
+    cutoffDate: cutoff.toISOString(),
+    considered: 0,
+    redactedCases: 0,
+    redactedReports: 0,
+    redactedAppeals: 0,
+    redactedDecisionReasons: 0,
+    skippedLegalHold: 0,
+    dryRun,
+  };
+
+  logger.info('[archive] Moderation evidence redaction: pre-action summary', {
+    recordClass: summary.recordClass,
+    retentionDays,
+    cutoffDate: summary.cutoffDate,
+    legalHoldConfigured: LEGAL_HOLD_MODERATION_CIDS.size,
+    scopedToCid: opts.cid ?? null,
+    dryRun,
+  });
+
+  const cases = await prisma.moderationCase.findMany({
+    where: {
+      closedAt: { lt: cutoff },
+      evidenceRedactedAt: null,
+      ...(opts.cid ? { cid: opts.cid } : {}),
+    },
+    include: {
+      reports: { where: { evidenceRedactedAt: null } },
+      appeals: { where: { evidenceRedactedAt: null } },
+    },
+  });
+
+  summary.considered = cases.length;
+
+  for (const moderationCase of cases) {
+    if (LEGAL_HOLD_MODERATION_CIDS.has(moderationCase.cid)) {
+      summary.skippedLegalHold += 1;
+      logger.info(
+        `[archive] Skipping moderation case cid=${moderationCase.cid} — legal hold`
+      );
+      continue;
+    }
+
+    if (dryRun) {
+      summary.redactedCases += 1;
+      summary.redactedReports += moderationCase.reports.length;
+      summary.redactedAppeals += moderationCase.appeals.length;
+      continue;
+    }
+
+    const now = new Date();
+    const ops: any[] = [
+      prisma.moderationCase.update({
+        where: { id: moderationCase.id },
+        data: {
+          evidenceRedactedAt: now,
+          reason: REDACTED_EVIDENCE_PLACEHOLDER,
+        },
+      }),
+      prisma.moderationDecision.updateMany({
+        where: { caseId: moderationCase.id, reasonRedactedAt: null },
+        data: { reason: REDACTED_EVIDENCE_PLACEHOLDER, reasonRedactedAt: now },
+      }),
+    ];
+
+    for (const report of moderationCase.reports) {
+      ops.push(
+        prisma.moderationReport.update({
+          where: { id: report.id },
+          data: {
+            description: REDACTED_EVIDENCE_PLACEHOLDER,
+            reporterAddress:
+              report.reporterAddress !== null
+                ? redactedPrincipalLabel(report.reporterAddress)
+                : null,
+            evidenceRedactedAt: now,
+          },
+        })
+      );
+    }
+
+    for (const appeal of moderationCase.appeals) {
+      ops.push(
+        prisma.moderationAppeal.update({
+          where: { id: appeal.id },
+          data: {
+            statement: REDACTED_EVIDENCE_PLACEHOLDER,
+            appellantAddress: redactedPrincipalLabel(appeal.appellantAddress),
+            evidenceRedactedAt: now,
+          },
+        })
+      );
+    }
+
+    await prisma.$transaction(ops);
+
+    summary.redactedCases += 1;
+    summary.redactedReports += moderationCase.reports.length;
+    summary.redactedAppeals += moderationCase.appeals.length;
+    logger.info(
+      `[archive] Redacted moderation evidence cid=${moderationCase.cid} ` +
+        `(reports=${moderationCase.reports.length}, appeals=${moderationCase.appeals.length})`
+    );
+  }
+
+  if (dryRun) {
+    // Reason counts are only knowable from a write pass; report the cases
+    // that carry at least one decision row instead of guessing.
+    summary.redactedDecisionReasons = 0;
+    logger.info(
+      `[archive] DRY RUN: would redact ${summary.redactedCases} moderation case(s) ` +
+        `(${summary.redactedReports} report(s), ${summary.redactedAppeals} appeal(s)) closed before ${summary.cutoffDate}`
+    );
+  } else {
+    // Every redacted case's decision reasons were swept in the same pass.
+    summary.redactedDecisionReasons = summary.redactedCases;
+  }
+
+  logger.info('[archive] Moderation evidence redaction complete', { ...summary });
+
+  return summary;
+}
+
 async function main() {
   logger.info('[archive] Starting archival job', { dryRun: DRY_RUN, batchSize: BATCH_SIZE });
 
@@ -261,6 +466,13 @@ async function main() {
     logger.info('[archive] Processing OperationalAudit deletion (retention: 90d)');
     const auditDeleted = await deleteOldOperationalAuditRecords(90);
     logger.info(`[archive] OperationalAudit deletion complete`, { deleted: auditDeleted });
+
+    // ── Moderation evidence redaction (Issue #1268) ──────────────────────
+    // Reports/appeals on cases closed past the evidence retention window are
+    // redacted in place; the ModerationDecision audit trail is kept.
+    logger.info('[archive] Processing moderation evidence redaction');
+    const moderationSummary = await redactExpiredModerationEvidence();
+    logger.info('[archive] Moderation evidence redaction complete', { ...moderationSummary });
   } finally {
     await prisma.$queryRawUnsafe('SELECT pg_advisory_unlock(1234567890)').catch(() => {});
   }

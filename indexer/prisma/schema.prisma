@@ -1374,3 +1374,165 @@ model Notification {
   @@index([status, expiresAt])
   @@index([ledgerSequence])
 }
+
+// ── Moderation evidence-retention model (Issue #1268) ──────────────────────────
+//
+// These models back the workflow documented in docs/MODERATION_POLICY.md and
+// docs/guides/moderation-evidence-retention.md, and were first created by
+// migration 20260825000000_moderation_workflow. The columns below marked
+// "Issue #1268" were added by migration 20260830000000_moderation_evidence_retention
+// and drive closure timestamps, the appeal window, and in-place evidence
+// redaction after the retention window.
+//
+// Retention classes (mirrors the WALLET_FIELD_CATALOGUE in
+// src/__tests__/retention-cleanup.test.ts):
+//   - ModerationCase / ModerationDecision rows are OPERATIONAL: never deleted;
+//     the decision audit trail (states, actors, timestamps) is retained
+//     indefinitely for accountability.
+//   - ModerationReport / ModerationAppeal EVIDENCE (free text + wallet
+//     addresses) is time-limited: redacted in place once the case has been
+//     closed longer than MODERATION_EVIDENCE_RETENTION_DAYS. No private key
+//     or wallet secret is ever stored on any of these models.
+
+enum ModerationState {
+  PENDING
+  APPROVED
+  REPORTED
+  QUARANTINED
+  REJECTED
+}
+
+enum ModerationAssetKind {
+  IMAGE
+  METADATA
+}
+
+enum ReportCategory {
+  PROHIBITED_CONTENT
+  INTELLECTUAL_PROPERTY
+  MISLEADING_METADATA
+  SPAM
+  MALWARE_SUSPECTED
+  OTHER
+}
+
+enum AppealStatus {
+  PENDING
+  UNDER_REVIEW
+  UPHELD
+  OVERTURNED
+}
+
+/// One row per moderated asset (image/metadata CID). Overlay only — never
+/// deletes or rewrites Listing rows or on-chain provenance.
+model ModerationCase {
+  id               Int                @id @default(autoincrement())
+  cid              String             @unique
+  kind             ModerationAssetKind
+  state            ModerationState    @default(PENDING)
+  reportCount      Int                @default(0)
+  uploaderAddress  String?
+  listingId        BigInt?
+  /// Internal-only review reason; never surfaced through a public route.
+  /// Replaced by the retention placeholder after the evidence window.
+  reason           String?
+  /// Wallet address or "system" — operator accountability label, retained.
+  reviewedBy       String?
+  /// Issue #1268 — stamped when the case reaches a terminal state
+  /// (APPROVED/REJECTED); the appeal window and evidence retention window
+  /// both run from this timestamp. Cleared when a case is reopened.
+  closedAt         DateTime?
+  /// Issue #1268 — set when the retention job redacted this case's evidence.
+  evidenceRedactedAt DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  reports    ModerationReport[]
+  decisions   ModerationDecision[]
+  appeals    ModerationAppeal[]
+
+  @@index([state])
+  @@index([listingId])
+  @@index([uploaderAddress])
+  @@index([kind])
+  /// Retention sweep lookup: closed cases not yet redacted.
+  @@index([closedAt, evidenceRedactedAt])
+}
+
+/// User-submitted abuse reports. description/reporterAddress are operator-only
+/// and must never be returned from a public endpoint. After the case's
+/// evidence retention window they are redacted in place (Issue #1268):
+/// description becomes the retention placeholder and reporterAddress becomes
+/// a stable non-reversible `redacted:<hash>` label, preserving (cid,
+/// reporterAddress) uniqueness without retaining the wallet address.
+model ModerationReport {
+  id            Int           @id @default(autoincrement())
+  caseId        Int
+  cid           String
+  category      ReportCategory
+  /// Evidence field, bounded at the API boundary (max 1000 chars).
+  description   String?
+  /// Reporter's public wallet address, or null for an anonymous report.
+  reporterAddress String?
+  /// Issue #1268 — set when this report's evidence was redacted.
+  evidenceRedactedAt DateTime?
+  createdAt     DateTime      @default(now())
+
+  case ModerationCase @relation(fields: [caseId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([cid, reporterAddress])
+  @@index([caseId])
+  @@index([cid])
+  @@index([evidenceRedactedAt])
+}
+
+/// Append-only audit trail of moderator state transitions on a
+/// ModerationCase. Rows are never deleted or rewritten; only the free-text
+/// `reason` is dropped (placeholder) after the evidence retention window —
+/// previous/new state, actor, and timestamp are retained indefinitely.
+model ModerationDecision {
+  id            Int            @id @default(autoincrement())
+  caseId        Int
+  previousState ModerationState
+  newState      ModerationState
+  /// Operator wallet address or "system" — retained for accountability.
+  actor         String
+  /// Internal-only reason; redacted after the evidence retention window.
+  reason        String?
+  /// Issue #1268 — set when this row's reason text was redacted.
+  reasonRedactedAt DateTime?
+  createdAt     DateTime       @default(now())
+
+  case ModerationCase @relation(fields: [caseId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([caseId])
+  @@index([createdAt])
+  @@index([reasonRedactedAt])
+}
+
+/// Creator/uploader appeals against a QUARANTINED or REJECTED decision.
+/// Appeals are only accepted inside APPEAL_WINDOW_DAYS of case closure;
+/// the statement and appellantAddress are redacted together with the case's
+/// other evidence once the retention window elapses (Issue #1268).
+model ModerationAppeal {
+  id               Int          @id @default(autoincrement())
+  caseId           Int
+  /// Appellant's public wallet address; redacted in place after the window.
+  appellantAddress String
+  /// Appeal evidence text, bounded at the API boundary (max 2000 chars).
+  statement        String
+  status           AppealStatus @default(PENDING)
+  /// Operator who resolved the appeal — retained for accountability.
+  decidedBy        String?
+  decisionReason   String?
+  /// Issue #1268 — set when this appeal's evidence was redacted.
+  evidenceRedactedAt DateTime?
+  createdAt        DateTime     @default(now())
+  decidedAt        DateTime?
+
+  case ModerationCase @relation(fields: [caseId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([caseId])
+  @@index([status])
+  @@index([evidenceRedactedAt])
+}

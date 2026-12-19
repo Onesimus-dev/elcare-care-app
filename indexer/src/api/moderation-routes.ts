@@ -13,6 +13,9 @@
  *   POST /moderation/cases/:cid/decision          — operator: set state, writes ModerationDecision
  *   POST /moderation/cases/:cid/appeals           — authenticated: uploader files an appeal
  *   POST /moderation/appeals/:id/decision         — operator: resolve an appeal
+ *   POST /moderation/retention/redact             — operator: run evidence-redaction sweep
+ *                                                  (Issue #1268; the same sweep also runs
+ *                                                  from the scheduled archive job)
  *
  * SAFETY INVARIANTS
  * ─────────────────
@@ -21,6 +24,14 @@
  *  - Moderation never deletes or rewrites a Listing row or its provenance
  *    fields. It is purely an overlay keyed by CID / listingId (see routes.ts
  *    for how listing responses attach `moderationState`).
+ *  - Evidence retention (Issue #1268, docs/MODERATION_POLICY.md §4b): report
+ *    payloads are validated against a CLOSED field set and are rejected if
+ *    they carry wallet-secret-shaped material — no private key or wallet
+ *    secret is ever stored as moderation evidence. Cases are stamped with
+ *    `closedAt` on a terminal decision; appeals are only accepted inside the
+ *    APPEAL_WINDOW_DAYS window measured from closure; evidence is redacted in
+ *    place MODERATION_EVIDENCE_RETENTION_DAYS after closure while the
+ *    ModerationDecision audit trail is retained.
  */
 
 import { Router, Request, Response, NextFunction } from 'express';
@@ -30,7 +41,17 @@ import type { Prisma } from '@prisma/client';
 import { authMiddleware } from './auth-middleware.js';
 import { lightRateLimiter, strictRateLimiter, operationalRateLimiter } from './rate-limit-middleware.js';
 import { badRequest, notFound, internalError } from './errors.js';
-import { QUARANTINE_REPORT_THRESHOLD, nextModerationStateAfterReport } from './moderation-rules.js';
+import {
+  QUARANTINE_REPORT_THRESHOLD,
+  REPORT_CATEGORIES,
+  APPEAL_WINDOW_DAYS,
+  containsWalletSecretMaterial,
+  appealWindowDeadline,
+  isAppealWithinWindow,
+  isClosedModerationState,
+  nextModerationStateAfterReport,
+} from './moderation-rules.js';
+import { redactExpiredModerationEvidence } from '../archive.js';
 
 const router = Router();
 
@@ -54,6 +75,8 @@ function toPublicCase(row: {
   state: string;
   reportCount: number;
   listingId: bigint | null;
+  closedAt: Date | null;
+  evidenceRedactedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }) {
@@ -63,6 +86,14 @@ function toPublicCase(row: {
     state: row.state,
     reportCount: row.reportCount,
     listingId: row.listingId !== null ? row.listingId.toString() : null,
+    // Timestamps only — safe for the uploader to see, and enough for the UI
+    // to render the appeal deadline without exposing any evidence.
+    closedAt: row.closedAt !== null ? row.closedAt.toISOString() : null,
+    appealWindowClosesAt:
+      row.state === 'REJECTED' && row.closedAt !== null
+        ? appealWindowDeadline(row.closedAt).toISOString()
+        : null,
+    evidenceRedactedAt: row.evidenceRedactedAt !== null ? row.evidenceRedactedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     policyUrl: '/docs/MODERATION_POLICY.md',
@@ -70,21 +101,21 @@ function toPublicCase(row: {
 }
 
 // ── Zod request schemas ────────────────────────────────────────────────────────
+//
+// The report schema is STRICT (Issue #1268): `cid`, `kind`, `category`,
+// `description`, and `reporterAddress` are the only evidence fields a report
+// may carry (see ALLOWED_REPORT_EVIDENCE_FIELDS in moderation-rules.ts). Any
+// other property — in particular a private-key / wallet-secret-shaped one —
+// fails validation before a row is written, so moderation evidence never
+// becomes a store for key material.
 
 const reportBodySchema = z.object({
   cid: z.string().trim().min(1).max(500),
   kind: z.enum(['IMAGE', 'METADATA']),
-  category: z.enum([
-    'PROHIBITED_CONTENT',
-    'INTELLECTUAL_PROPERTY',
-    'MISLEADING_METADATA',
-    'SPAM',
-    'MALWARE_SUSPECTED',
-    'OTHER',
-  ]),
+  category: z.enum(REPORT_CATEGORIES),
   description: z.string().max(DESCRIPTION_MAX_LEN).optional(),
   reporterAddress: z.string().trim().min(1).max(64).optional(),
-});
+}).strict();
 
 const decisionBodySchema = z.object({
   state: z.enum(['APPROVED', 'QUARANTINED', 'REJECTED']),
@@ -111,6 +142,15 @@ const casesQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
+const retentionRedactBodySchema = z
+  .object({
+    /** Preview only — report counts without writing redactions. */
+    dryRun: z.boolean().optional(),
+    /** Restrict the sweep to a single case (operator-triggered manual run). */
+    cid: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict();
+
 // ── POST /moderation/reports ────────────────────────────────────────────────────
 //
 // Public submission. Creates the ModerationCase on first report if it doesn't
@@ -125,6 +165,21 @@ router.post('/moderation/reports', strictRateLimiter, async (req: Request, res: 
     return next(badRequest('Invalid report payload', parsed.error.flatten()));
   }
   const { cid, kind, category, description, reporterAddress } = parsed.data;
+
+  // Issue #1268 — evidence boundary: never persist wallet-secret material,
+  // whether submitted as the reporter "address" or embedded in the free-text
+  // description. A Stellar public key (G…) is fine; a secret key (S…) or an
+  // explicit "here is my private key / seed phrase" is rejected outright.
+  if (containsWalletSecretMaterial(reporterAddress)) {
+    return next(badRequest('reporterAddress must be a public wallet address, never a secret key'));
+  }
+  if (containsWalletSecretMaterial(description)) {
+    return next(
+      badRequest(
+        'Report description must not contain private keys, seed phrases, mnemonics, or wallet secrets'
+      )
+    );
+  }
 
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -273,7 +328,16 @@ router.post('/moderation/cases/:cid/decision', operationalRateLimiter, authMiddl
     const [updated] = await prisma.$transaction([
       prisma.moderationCase.update({
         where: { id: moderationCase.id },
-        data: { state, reviewedBy: actor, reason },
+        data: {
+          state,
+          reviewedBy: actor,
+          reason,
+          // Issue #1268 — stamp closure on a terminal decision; both the
+          // appeal window and the evidence retention window run from here.
+          // Reopening a case (QUARANTINED) clears the stamp so a later
+          // terminal decision restarts both windows.
+          closedAt: isClosedModerationState(state) ? new Date() : null,
+        },
       }),
       prisma.moderationDecision.create({
         data: {
@@ -308,6 +372,26 @@ router.post('/moderation/cases/:cid/appeals', lightRateLimiter, authMiddleware('
 
     if (moderationCase.state !== 'QUARANTINED' && moderationCase.state !== 'REJECTED') {
       return next(badRequest('Appeals can only be filed against a QUARANTINED or REJECTED case'));
+    }
+
+    // Issue #1268 — the appeal window runs from case closure (the terminal
+    // decision). QUARANTINED cases are not closed yet, so their appeals stay
+    // open as before; once a REJECTED decision lands the uploader has
+    // APPEAL_WINDOW_DAYS from that timestamp.
+    if (moderationCase.evidenceRedactedAt) {
+      return next(
+        badRequest(
+          'The appeal window for this case has closed and its evidence has been redacted'
+        )
+      );
+    }
+    if (!isAppealWithinWindow(moderationCase.closedAt)) {
+      return next(
+        badRequest(
+          `The ${APPEAL_WINDOW_DAYS}-day appeal window for this case closed on ` +
+            `${appealWindowDeadline(moderationCase.closedAt as Date).toISOString()}`
+        )
+      );
     }
 
     const appeal = await prisma.moderationAppeal.create({
@@ -349,12 +433,27 @@ router.post('/moderation/appeals/:id/decision', operationalRateLimiter, authMidd
       }),
     ];
 
+    // Issue #1268 — resolving the final appeal re-closes the case: UPHELD
+    // leaves it terminally REJECTED, OVERTURNED reinstates it (APPROVED is
+    // terminal, REPORTED is not). Stamping closedAt here restarts the
+    // evidence retention window from the moment the dispute actually ended,
+    // so evidence stays available for the full window after adjudication.
+    const reinstateClosedAt =
+      status === 'OVERTURNED'
+        ? isClosedModerationState(reinstateState ?? 'APPROVED')
+        : true;
+
     if (status === 'OVERTURNED') {
       const newState = reinstateState ?? 'APPROVED';
       ops.push(
         prisma.moderationCase.update({
           where: { id: moderationCase.id },
-          data: { state: newState, reviewedBy: decidedBy, reason: decisionReason },
+          data: {
+            state: newState,
+            reviewedBy: decidedBy,
+            reason: decisionReason,
+            closedAt: reinstateClosedAt ? new Date() : null,
+          },
         })
       );
       ops.push(
@@ -368,12 +467,46 @@ router.post('/moderation/appeals/:id/decision', operationalRateLimiter, authMidd
           },
         })
       );
+    } else {
+      ops.push(
+        prisma.moderationCase.update({
+          where: { id: moderationCase.id },
+          data: { closedAt: new Date() },
+        })
+      );
     }
 
     const [updatedAppeal] = await prisma.$transaction(ops);
     return res.json(serialize(updatedAppeal));
   } catch (err) {
     next(internalError('Failed to record appeal decision'));
+  }
+});
+
+// ── POST /moderation/retention/redact ─────────────────────────────────────────
+//
+// Operator-only (Issue #1268). Runs the moderation evidence-redaction sweep —
+// the same sweep the scheduled archive job runs — over cases closed longer
+// than MODERATION_EVIDENCE_RETENTION_DAYS ago. Redaction is in-place and
+// non-destructive to the audit trail: report/appeal evidence text is replaced
+// with a placeholder, reporter/appellant addresses are replaced with a stable
+// non-reversible label, and ModerationDecision rows keep their states, actors,
+// and timestamps (only their free-text reason is dropped). Cases listed in
+// LEGAL_HOLD_MODERATION_CIDS are always skipped. `dryRun` reports counts
+// without writing.
+
+router.post('/moderation/retention/redact', operationalRateLimiter, authMiddleware('operator'), async (req: Request, res: Response, next: NextFunction) => {
+  const parsed = retentionRedactBodySchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    return next(badRequest('Invalid retention redaction payload', parsed.error.flatten()));
+  }
+  const { dryRun, cid } = parsed.data;
+
+  try {
+    const summary = await redactExpiredModerationEvidence({ dryRun, cid });
+    return res.json(serialize(summary));
+  } catch (err) {
+    next(internalError('Failed to run moderation evidence redaction'));
   }
 });
 
