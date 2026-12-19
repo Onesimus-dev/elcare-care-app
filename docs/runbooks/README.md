@@ -37,8 +37,23 @@ Each runbook covers: detection, containment, diagnosis, recovery, and post-incid
 | [tabletop-exercises.md](./tabletop-exercises.md) | Exercise records and individual scenarios | — |
 
 **Secret inventory:** [../secret-inventory.md](../secret-inventory.md)  
+**Database backup access controls:** [../database-backup-access-controls.md](../database-backup-access-controls.md)  
 **Reliability reviews & backlog:** [../reliability/README.md](../reliability/README.md)  
 **Existing incident runbook:** [../INCIDENT_RUNBOOK.md](../INCIDENT_RUNBOOK.md) (contract pause, key rotation, keeper)
+
+---
+
+## Disaster Recovery & Backups
+
+**Automated daily backups:** `.github/workflows/db-backup.yml` creates AES-256-CBC encrypted backups every 02:00 UTC with built-in restore verification.
+
+**Restore authorization:** See [database-backup-access-controls.md](../database-backup-access-controls.md) for:
+- Who may trigger backups and restores
+- Encryption key ownership and rotation cadence (90 days)
+- Production restore approval workflow (CTO required)
+- Emergency access procedures
+
+**DR drill cadence:** Full restore verification runs automatically on every backup (via `verify-restore` job). Quarterly tabletop exercises test production restore scenarios.
 
 ---
 

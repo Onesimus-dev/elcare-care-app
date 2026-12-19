@@ -360,6 +360,21 @@ listed in `LEGAL_HOLD_EVENT_HASHES`. Canonical tables (`Listing`, `Auction`,
 etc.) are never deleted by the retention job and are not subject to this
 exclusion mechanism.
 
+### Storage exceptions (recommended approach)
+
+The manual environment variable approach works for isolated, temporary holds.
+For production-scale exception management, use the `StorageException` table
+described in [docs/storage-exceptions.md](./storage-exceptions.md). This
+provides:
+
+- **Explicit ownership** — every exception has a requestor and approver
+- **Future expiry** — `expiresAt` ensures review cycles
+- **Audit trail** — full logging via `OperationalAudit`
+- **Operational queries** — identify expired holds for review via SQL
+
+The archival job should be updated to query `StorageException` for active
+exceptions and skip those rows. See the example in §5 of that document.
+
 ## Cleanup verification
 
 The retention and archival jobs are tested in

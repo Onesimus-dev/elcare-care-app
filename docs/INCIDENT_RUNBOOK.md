@@ -246,6 +246,21 @@ For the deployer key (used only at deploy time):
 - [ ] Public disclosure prepared (coordinated with reporter, if external)
 - [ ] Runbook updated with any new learnings
 
+### Incident-related data retention exceptions
+
+If the incident investigation requires extended retention of data beyond
+standard retention windows (see `retention-archival.md`), create a storage
+exception:
+
+1. **Requester**: Incident commander or delegated operator
+2. **Approver**: Incident commander (self-approve for active incidents)
+3. **Scope**: `marketplace_event_hash` or `financial_drift_id` as needed
+4. **Default expiry**: 180 days (can be extended)
+
+See [docs/storage-exceptions.md](./storage-exceptions.md) for the API and
+SQL workflow. This ensures data won't be deleted by the archival job while
+still providing expiry review to prevent indefinite holds.
+
 ---
 
 ## 5. Keeper subsystem operations
