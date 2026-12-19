@@ -336,9 +336,9 @@ export function CheckoutModal({
 
         {/* Header */}
         <div className="flex items-center justify-between border-b border-gray-100 p-6">
-          <h2 id={titleId} className="font-display text-xl font-bold text-gray-900">
+          <h1 id={titleId} className="font-display text-xl font-bold text-gray-900">
             {step === "confirm" ? "Confirm Purchase" : "Checkout"}
-          </h2>
+          </h1>
           <button
             type="button"
             onClick={onClose}
@@ -410,7 +410,7 @@ export function CheckoutModal({
 
           {/* Token selection */}
           <div className="space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">Payment Token</h3>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-gray-500">Payment Token</h2>
             {loadingTokens ? (
               <div className="flex items-center gap-2 text-gray-400 text-sm">
                 <Loader2 className="animate-spin" size={16} aria-hidden="true" />
@@ -452,7 +452,7 @@ export function CheckoutModal({
           {/* Settlement preview */}
           {preview && !previewError && (
             <div className="space-y-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">Settlement Breakdown</h3>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-gray-500">Settlement Breakdown</h2>
               <div className="rounded-2xl bg-gray-50 p-4 space-y-2.5 text-sm">
 
                 {/* Item price */}
@@ -590,7 +590,7 @@ export function CheckoutModal({
 
           {/* Payment method */}
           <div className="space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">Payment Method</h3>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-gray-500">Payment Method</h2>
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-brand-500 bg-brand-50 p-4 text-brand-600">
                 <Wallet size={22} aria-hidden="true" />

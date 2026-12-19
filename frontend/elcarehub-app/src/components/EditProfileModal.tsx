@@ -194,12 +194,12 @@ export function EditProfileModal({ address, isOpen, onClose, onSave }: EditProfi
                         >
                             <Edit3 size={18} />
                         </div>
-                        <h2
+                        <h1
                             id="edit-profile-title"
                             className="font-display text-lg font-bold text-white"
                         >
                             Edit Profile
-                        </h2>
+                        </h1>
                     </div>
                     <button
                         type="button"

@@ -197,6 +197,14 @@ export function Navbar() {
     return () => { document.body.style.overflow = ""; };
   }, [mobileOpen]);
 
+  // Close the mobile drawer whenever the route changes so focus and
+  // aria-hidden state stay consistent with the new page.
+  const pathname = usePathname();
+  useEffect(() => {
+    setMobileOpen(false);
+    setShowWalletMenu(false);
+  }, [pathname]);
+
   const visibleAuthNav = isConnected ? AUTH_NAV : [];
   const allDesktopItems = [...PUBLIC_NAV, ...visibleAuthNav];
 
@@ -205,6 +213,7 @@ export function Navbar() {
       <nav
         role="navigation"
         aria-label="Primary navigation"
+        tabIndex={-1}
         className={`fixed top-0 left-0 right-0 z-50 transition-all duration-500 ${
           scrolled
             ? "bg-midnight-800/95 backdrop-blur-xl border-b border-brand-500/10 shadow-lg shadow-midnight-950/40"
@@ -229,7 +238,9 @@ export function Navbar() {
                 <circle cx="12" cy="12" r="2.5" fill="#E27D60"/>
               </svg>
             </span>
-            {/* Hide "Hub" suffix at ≤320px to prevent overflow while keeping brand identity */}
+            {/* Hide "Hub" suffix at ≤320px to prevent overflow while keeping brand identity.
+                Rendered as a plain span (not a heading) so the navbar never introduces a
+                competing level-one heading ahead of the page's primary <h1>. */}
             <span className="text-base sm:text-xl font-display font-bold text-white tracking-tight">
               Elcare<span className="text-brand-400 hidden xs:inline">Hub</span>
             </span>
@@ -359,6 +370,7 @@ export function Navbar() {
           aria-modal="true"
           aria-label="Navigation menu"
           aria-hidden={!mobileOpen}
+          inert={!mobileOpen ? true : undefined}
           className={`md:hidden overflow-hidden transition-all duration-300 ${
             mobileOpen ? "max-h-[calc(100vh-5rem)] opacity-100" : "max-h-0 opacity-0 pointer-events-none"
           }`}
