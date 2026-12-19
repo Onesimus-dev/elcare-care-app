@@ -51,6 +51,35 @@ const INITIAL_ERROR_STATE: WalletErrorState = {
   general: null,
 };
 
+// ── Preference persistence status model ───────────────────────────────────────
+
+/**
+ * Persistence status for wallet preference / network settings.
+ *
+ *   saved   — the selection has been confirmed as persisted.
+ *   pending — a save is in flight; the selection is not yet confirmed.
+ *   unsaved — the user changed a selection that has not been persisted.
+ *
+ * Surfaces should render a distinct label for each state and must not
+ * present `pending` or `unsaved` as complete.
+ */
+export type PreferencePersistenceStatus = "saved" | "pending" | "unsaved";
+
+export interface PreferencePersistenceState {
+  /** Current persistence status of the preference selection. */
+  status: PreferencePersistenceStatus;
+  /** Optional identifier of the preference being persisted (e.g. "network"). */
+  key: string | null;
+  /** Optional human-readable label for the pending/unsaved selection. */
+  label: string | null;
+}
+
+const INITIAL_PREFERENCE_STATE: PreferencePersistenceState = {
+  status: "saved",
+  key: null,
+  label: null,
+};
+
 // ── Reducer ───────────────────────────────────────────────────────────────────
 
 type ErrorPlane = keyof WalletErrorState;
@@ -58,7 +87,14 @@ type ErrorPlane = keyof WalletErrorState;
 type ErrorAction =
   | { type: "SET"; plane: ErrorPlane; error: WalletAdapterError }
   | { type: "CLEAR"; plane: ErrorPlane }
-  | { type: "CLEAR_ALL" };
+  | { type: "CLEAR_ALL" }
+  | {
+      type: "SET_PREFERENCE_STATUS";
+      status: PreferencePersistenceStatus;
+      key?: string | null;
+      label?: string | null;
+    }
+  | { type: "CLEAR_PREFERENCE_STATUS" };
 
 function errorReducer(
   state: WalletErrorState,
@@ -81,6 +117,40 @@ function errorReducer(
         return state;
       }
       return INITIAL_ERROR_STATE;
+    default:
+      return state;
+  }
+}
+
+function preferenceReducer(
+  state: PreferencePersistenceState,
+  action: ErrorAction
+): PreferencePersistenceState {
+  switch (action.type) {
+    case "SET_PREFERENCE_STATUS": {
+      const next: PreferencePersistenceState = {
+        status: action.status,
+        key: action.key ?? null,
+        label: action.label ?? null,
+      };
+      if (
+        state.status === next.status &&
+        state.key === next.key &&
+        state.label === next.label
+      ) {
+        return state;
+      }
+      return next;
+    }
+    case "CLEAR_PREFERENCE_STATUS":
+      if (
+        state.status === INITIAL_PREFERENCE_STATE.status &&
+        state.key === INITIAL_PREFERENCE_STATE.key &&
+        state.label === INITIAL_PREFERENCE_STATE.label
+      ) {
+        return state;
+      }
+      return INITIAL_PREFERENCE_STATE;
     default:
       return state;
   }
@@ -121,12 +191,35 @@ export interface UseWalletErrorStateResult {
    * Returns true when any error plane has an error.
    */
   hasError: boolean;
+
+  /** Current persistence status of wallet preference / network settings. */
+  preferenceStatus: PreferencePersistenceState;
+
+  /** Mark the preference selection as saved (persisted and confirmed). */
+  markPreferenceSaved(key?: string | null, label?: string | null): void;
+  /** Mark the preference selection as pending (save in flight). */
+  markPreferencePending(key?: string | null, label?: string | null): void;
+  /** Mark the preference selection as unsaved (changed, not persisted). */
+  markPreferenceUnsaved(key?: string | null, label?: string | null): void;
+  /** Reset the preference status back to its initial saved state. */
+  clearPreferenceStatus(): void;
+
+  /**
+   * True when the preference selection is not confirmed as persisted
+   * (i.e. pending or unsaved). Navigation guards should use this to avoid
+   * silently discarding unpersisted selections.
+   */
+  hasUnpersistedPreference: boolean;
 }
 
 export function useWalletErrorState(): UseWalletErrorStateResult {
   const [walletErrorState, dispatch] = useReducer(
     errorReducer,
     INITIAL_ERROR_STATE
+  );
+  const [preferenceStatus, dispatchPreference] = useReducer(
+    preferenceReducer,
+    INITIAL_PREFERENCE_STATE
   );
 
   const normalize = useCallback(
@@ -173,6 +266,41 @@ export function useWalletErrorState(): UseWalletErrorStateResult {
     []
   );
 
+  const markPreferenceSaved = useCallback(
+    (key?: string | null, label?: string | null) =>
+      dispatchPreference({
+        type: "SET_PREFERENCE_STATUS",
+        status: "saved",
+        key,
+        label,
+      }),
+    []
+  );
+  const markPreferencePending = useCallback(
+    (key?: string | null, label?: string | null) =>
+      dispatchPreference({
+        type: "SET_PREFERENCE_STATUS",
+        status: "pending",
+        key,
+        label,
+      }),
+    []
+  );
+  const markPreferenceUnsaved = useCallback(
+    (key?: string | null, label?: string | null) =>
+      dispatchPreference({
+        type: "SET_PREFERENCE_STATUS",
+        status: "unsaved",
+        key,
+        label,
+      }),
+    []
+  );
+  const clearPreferenceStatus = useCallback(
+    () => dispatchPreference({ type: "CLEAR_PREFERENCE_STATUS" }),
+    []
+  );
+
   // Priority ordering: signing > connection > transaction > general
   const activeError =
     walletErrorState.signing ??
@@ -182,6 +310,8 @@ export function useWalletErrorState(): UseWalletErrorStateResult {
     null;
 
   const hasError = activeError !== null;
+
+  const hasUnpersistedPreference = preferenceStatus.status !== "saved";
 
   return {
     walletErrorState,
@@ -195,6 +325,12 @@ export function useWalletErrorState(): UseWalletErrorStateResult {
     clearAllErrors,
     activeError,
     hasError,
+    preferenceStatus,
+    markPreferenceSaved,
+    markPreferencePending,
+    markPreferenceUnsaved,
+    clearPreferenceStatus,
+    hasUnpersistedPreference,
   };
 }
 

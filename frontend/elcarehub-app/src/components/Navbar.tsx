@@ -82,7 +82,7 @@ function DesktopNavLink({ item }: { item: NavItem }) {
     <Link
       href={item.href}
       aria-current={active ? "page" : undefined}
-      className={`flex items-center gap-1.5 text-sm font-medium transition-colors duration-200 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-950 ${
+      className={`flex items-center gap-1.5 text-sm font-medium transition-colors duration-200 rounded-md focus-visible-ring ${
         active
           ? "text-brand-400 font-semibold"
           : "text-white/65 hover:text-white"
@@ -112,7 +112,7 @@ function MobileNavLink({
       href={item.href}
       onClick={onClick}
       aria-current={active ? "page" : undefined}
-      className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-base font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-950 ${
+      className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-base font-medium transition-colors focus-visible-ring ${
         active
           ? "bg-brand-500/15 text-brand-300"
           : "text-white/75 hover:bg-white/5 hover:text-white"
@@ -197,6 +197,14 @@ export function Navbar() {
     return () => { document.body.style.overflow = ""; };
   }, [mobileOpen]);
 
+  // Close the mobile drawer whenever the route changes so focus and
+  // aria-hidden state stay consistent with the new page.
+  const pathname = usePathname();
+  useEffect(() => {
+    setMobileOpen(false);
+    setShowWalletMenu(false);
+  }, [pathname]);
+
   const visibleAuthNav = isConnected ? AUTH_NAV : [];
   const allDesktopItems = [...PUBLIC_NAV, ...visibleAuthNav];
 
@@ -205,6 +213,7 @@ export function Navbar() {
       <nav
         role="navigation"
         aria-label="Primary navigation"
+        tabIndex={-1}
         className={`fixed top-0 left-0 right-0 z-50 transition-all duration-500 ${
           scrolled
             ? "bg-midnight-800/95 backdrop-blur-xl border-b border-brand-500/10 shadow-lg shadow-midnight-950/40"
@@ -217,7 +226,7 @@ export function Navbar() {
           <Link
             href="/"
             aria-label="ElcareHub home"
-            className="flex items-center gap-2 group shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-950"
+            className="flex items-center gap-2 group shrink-0 rounded-xl focus-visible-ring"
           >
             <span
               aria-hidden="true"
@@ -229,7 +238,9 @@ export function Navbar() {
                 <circle cx="12" cy="12" r="2.5" fill="#E27D60"/>
               </svg>
             </span>
-            {/* Hide "Hub" suffix at ≤320px to prevent overflow while keeping brand identity */}
+            {/* Hide "Hub" suffix at ≤320px to prevent overflow while keeping brand identity.
+                Rendered as a plain span (not a heading) so the navbar never introduces a
+                competing level-one heading ahead of the page's primary <h1>. */}
             <span className="text-base sm:text-xl font-display font-bold text-white tracking-tight">
               Elcare<span className="text-brand-400 hidden xs:inline">Hub</span>
             </span>
@@ -254,7 +265,7 @@ export function Navbar() {
                   <button
                     onClick={() => setIsModalOpen(true)}
                     aria-label="Wrong network — click to reconnect"
-                    className="flex items-center gap-2 rounded-full bg-terracotta-500/20 border border-terracotta-500/30 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-terracotta-400 hover:bg-terracotta-500/30 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-950"
+                    className="flex items-center gap-2 rounded-full bg-terracotta-500/20 border border-terracotta-500/30 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-terracotta-400 hover:bg-terracotta-500/30 transition-all focus-visible-ring"
                   >
                     <AlertTriangle size={12} aria-hidden="true" />
                     Wrong Network
@@ -274,7 +285,7 @@ export function Navbar() {
                     aria-haspopup="true"
                     aria-expanded={showWalletMenu}
                     aria-label={`Wallet ${shortKey} — click to open wallet menu`}
-                    className="flex items-center gap-2 pl-3 pr-2 py-1.5 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 transition-colors cursor-pointer min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-950"
+                    className="flex items-center gap-2 pl-3 pr-2 py-1.5 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 transition-colors cursor-pointer min-w-0 focus-visible-ring"
                   >
                     <div className="flex flex-col items-end">
                       <span className="text-[10px] font-bold text-white/40 uppercase tracking-tighter">Wallet</span>
@@ -311,7 +322,7 @@ export function Navbar() {
               <button
                 onClick={() => setIsModalOpen(true)}
                 disabled={isConnecting}
-                className="flex items-center gap-2.5 rounded-xl bg-gradient-to-r from-brand-500 to-terracotta-500 px-6 py-2.5 text-sm font-bold text-white shadow-lg shadow-brand-500/25 hover:shadow-brand-500/40 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-300 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-950"
+                className="flex items-center gap-2.5 rounded-xl bg-gradient-to-r from-brand-500 to-terracotta-500 px-6 py-2.5 text-sm font-bold text-white shadow-lg shadow-brand-500/25 hover:shadow-brand-500/40 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-300 disabled:opacity-60 focus-visible-ring"
               >
                 <Wallet size={16} aria-hidden="true" />
                 {isConnecting ? "Connecting…" : "Connect Wallet"}
@@ -323,7 +334,7 @@ export function Navbar() {
             <Link
               href="/settings"
               aria-label="Settings"
-              className="flex items-center justify-center w-8 h-8 rounded-lg text-white/40 hover:text-white/80 hover:bg-white/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-950"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-white/40 hover:text-white/80 hover:bg-white/5 transition-colors focus-visible-ring"
             >
               <Settings size={16} aria-hidden="true" />
               <span className="sr-only">Settings</span>
@@ -331,7 +342,7 @@ export function Navbar() {
             <Link
               href="/help"
               aria-label="Help"
-              className="flex items-center justify-center w-8 h-8 rounded-lg text-white/40 hover:text-white/80 hover:bg-white/5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-950"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-white/40 hover:text-white/80 hover:bg-white/5 transition-colors focus-visible-ring"
             >
               <HelpCircle size={16} aria-hidden="true" />
               <span className="sr-only">Help</span>
@@ -345,7 +356,7 @@ export function Navbar() {
             aria-expanded={mobileOpen}
             aria-controls="mobile-menu"
             aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
-            className="md:hidden flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/5 text-white/70 hover:bg-white/10 border border-white/10 transition-all shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-950"
+            className="md:hidden flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/5 text-white/70 hover:bg-white/10 border border-white/10 transition-all shrink-0 focus-visible-ring"
           >
             {mobileOpen ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
           </button>
@@ -359,6 +370,7 @@ export function Navbar() {
           aria-modal="true"
           aria-label="Navigation menu"
           aria-hidden={!mobileOpen}
+          inert={!mobileOpen ? true : undefined}
           className={`md:hidden overflow-hidden transition-all duration-300 ${
             mobileOpen ? "max-h-[calc(100vh-5rem)] opacity-100" : "max-h-0 opacity-0 pointer-events-none"
           }`}
@@ -438,7 +450,7 @@ export function Navbar() {
                       closeMobile();
                     }}
                     disabled={isConnecting}
-                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-brand-500 py-4 text-sm sm:text-base font-bold text-white shadow-xl shadow-brand-500/20 disabled:opacity-60 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-950"
+                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-brand-500 py-4 text-sm sm:text-base font-bold text-white shadow-xl shadow-brand-500/20 disabled:opacity-60 truncate focus-visible-ring"
                   >
                     <Wallet size={18} aria-hidden="true" className="shrink-0" />
                     <span className="truncate">{isConnecting ? "Connecting…" : "Connect Wallet"}</span>

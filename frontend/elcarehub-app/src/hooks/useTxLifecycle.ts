@@ -26,6 +26,7 @@
 import { useCallback, useRef, useState, useEffect } from "react";
 import { lookupTxOnRpc } from "@/lib/txLookup";
 import { t, type TranslationKey } from "@/lib/i18n";
+import { announceStatus, type AnnouncementPriority } from "@/lib/statusAnnouncer";
 import {
   beginIntent,
   updateIntentStatus,
@@ -183,6 +184,109 @@ export interface UseTxLifecycleResult {
 
   /** Reset to idle (clears error, hash, persisted state). */
   reset: () => void;
+
+  /**
+   * Issue #1229 — the most recent screen-reader announcement emitted for the
+   * current transaction (null before the first announcement or after reset).
+   */
+  lastAnnouncement: TxAnnouncement | null;
+}
+
+// ── Announcements (Issue #1229) ───────────────────────────────────────────────
+
+/**
+ * Coarse announcement phases for a transaction. Multiple lifecycle states map
+ * onto the same phase (e.g. simulating/signing → "pending") so that repeated
+ * polling or intermediate transitions never re-announce the same milestone.
+ */
+export type TxAnnouncementPhase =
+  | "pending"
+  | "signed"
+  | "submitted"
+  | "confirmed"
+  | "failed"
+  | "cancelled";
+
+export interface TxAnnouncement {
+  phase: TxAnnouncementPhase;
+  message: string;
+  priority: AnnouncementPriority;
+  /** Transaction hash at the time of the announcement, when known. */
+  txHash: string | null;
+}
+
+/** Map a lifecycle state onto its announcement phase (null = no announcement). */
+export function txAnnouncementPhase(state: TxState): TxAnnouncementPhase | null {
+  switch (state) {
+    case "simulating":
+    case "signing":
+      return "pending";
+    case "broadcasting":
+      return "submitted";
+    case "confirming":
+    case "indexer_pending":
+      return "submitted";
+    case "success":
+      return "confirmed";
+    case "error":
+      return "failed";
+    default:
+      return null;
+  }
+}
+
+/** Build the announcement payload for a phase. */
+function buildTxAnnouncement(
+  phase: TxAnnouncementPhase,
+  actionLabel: string,
+  txHash: string | null,
+  detail?: string
+): TxAnnouncement {
+  switch (phase) {
+    case "pending":
+      return {
+        phase,
+        message: fillTxTemplate("tx_state_signing", actionLabel),
+        priority: "polite",
+        txHash,
+      };
+    case "signed":
+      return {
+        phase,
+        message: fillTxTemplate("tx_state_broadcasting", actionLabel),
+        priority: "polite",
+        txHash,
+      };
+    case "submitted":
+      return {
+        phase,
+        message: fillTxTemplate("tx_state_confirming", actionLabel),
+        priority: "polite",
+        txHash,
+      };
+    case "confirmed":
+      return {
+        phase,
+        message: fillTxTemplate("tx_state_success", actionLabel),
+        priority: "polite",
+        txHash,
+      };
+    case "cancelled":
+      return {
+        phase,
+        message: detail || `${actionLabel} cancelled.`,
+        priority: "assertive",
+        txHash,
+      };
+    case "failed":
+    default:
+      return {
+        phase: "failed",
+        message: detail || t("tx_state_failed"),
+        priority: "assertive",
+        txHash,
+      };
+  }
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -415,6 +519,44 @@ export function useTxLifecycle(
   // Unsubscribe for the cross-tab watcher started when a duplicate is detected.
   const dedupeWatchUnsubRef = useRef<(() => void) | null>(null);
 
+  // Issue #1229 — announcement deduplication. Tracks the last announced phase
+  // and the transaction it belongs to so polling updates never re-announce.
+  const lastAnnouncedPhaseRef = useRef<TxAnnouncementPhase | null>(null);
+  const announcedTxHashRef = useRef<string | null>(null);
+  const [lastAnnouncement, setLastAnnouncement] = useState<TxAnnouncement | null>(null);
+
+  const resetAnnouncements = useCallback(() => {
+    lastAnnouncedPhaseRef.current = null;
+    announcedTxHashRef.current = null;
+    setLastAnnouncement(null);
+  }, []);
+
+  /**
+   * Emit a deduplicated announcement. A phase is announced at most once per
+   * transaction; a new transaction hash resets the dedup window.
+   */
+  const emitAnnouncement = useCallback(
+    (
+      phase: TxAnnouncementPhase,
+      actionLabel: string,
+      txHash: string | null,
+      detail?: string
+    ) => {
+      if (txHash && announcedTxHashRef.current && txHash !== announcedTxHashRef.current) {
+        lastAnnouncedPhaseRef.current = null;
+      }
+      if (txHash) announcedTxHashRef.current = txHash;
+
+      if (lastAnnouncedPhaseRef.current === phase) return;
+      lastAnnouncedPhaseRef.current = phase;
+
+      const announcement = buildTxAnnouncement(phase, actionLabel, txHash, detail);
+      setLastAnnouncement(announcement);
+      announceStatus(announcement.message, announcement.priority);
+    },
+    []
+  );
+
   // On mount: check sessionStorage for a persisted pending hash.
   // If found and we are currently idle, restore indexer_pending state so
   // the user can see the status page and retry/refresh actions.
@@ -508,6 +650,7 @@ export function useTxLifecycle(
     abortControllerRef.current = null;
     const key = persistKeyRef.current;
     if (key !== null) clearPersistedTx(storageKey(key));
+    resetAnnouncements();
 
     // Issue #524 — a manual reset always frees the dedup slot immediately,
     // so the user can deliberately retry even from a non-terminal state
@@ -520,7 +663,7 @@ export function useTxLifecycle(
     }
 
     setTxState(INITIAL_STATE);
-  }, [clearDedupeWatch]);
+  }, [clearDedupeWatch, resetAnnouncements]);
 
   const run = useCallback(
     async <T>(
@@ -598,7 +741,10 @@ export function useTxLifecycle(
       };
 
       // ── Phase: simulating ──────────────────────────────────────────────────
+      // A fresh run starts a new transaction: clear prior announcement dedup.
+      resetAnnouncements();
       transition({ state: "simulating", txHash: null, error: null, action });
+      emitAnnouncement("pending", txActionLabel(action), null);
 
       // Short yield so React can flush the state update before we block
       await new Promise((r) => setTimeout(r, 0));
@@ -610,6 +756,7 @@ export function useTxLifecycle(
           state: "error",
           error: { category: "unknown", message: `${action} cancelled by user.` },
         });
+        emitAnnouncement("cancelled", txActionLabel(action), null, `${action} cancelled by user.`);
         return null;
       }
 
@@ -617,6 +764,7 @@ export function useTxLifecycle(
       // fn() encompasses simulation + signing + submission in invokeContract.
       // We label this "signing" because that is the user-facing blocking step.
       transition({ state: "signing" });
+      // Already announced as "pending" above — no duplicate announcement.
 
       let result: T;
       try {
@@ -631,6 +779,7 @@ export function useTxLifecycle(
             state: "error",
             error: { category: "unknown", message: `${action} cancelled by user.` },
           });
+          emitAnnouncement("cancelled", txActionLabel(action), null, `${action} cancelled by user.`);
           return null;
         }
 
@@ -641,6 +790,12 @@ export function useTxLifecycle(
           state: "error",
           error: { category, message, originalError: err },
         });
+        emitAnnouncement(
+          category === "wallet_rejection" ? "cancelled" : "failed",
+          txActionLabel(action),
+          null,
+          message
+        );
         return null;
       }
 
@@ -652,6 +807,7 @@ export function useTxLifecycle(
           state: "error",
           error: { category: "unknown", message: `${action} cancelled by user.` },
         });
+        emitAnnouncement("cancelled", txActionLabel(action), null, `${action} cancelled by user.`);
         return null;
       }
 
@@ -660,6 +816,7 @@ export function useTxLifecycle(
       // Extract the hash from the result so we can poll RPC and persist.
       const txHash = extractTxHash(result);
       transition({ state: "broadcasting", txHash });
+      emitAnnouncement("signed", txActionLabel(action), txHash);
 
       // Persist hash so a page reload can recover the pending state
       if (resolvedPersistKey && txHash) {
@@ -675,6 +832,7 @@ export function useTxLifecycle(
       // ── Phase: confirming ──────────────────────────────────────────────────
       // Poll the Soroban RPC until the transaction is included in a ledger.
       transition({ state: "confirming", txHash });
+      emitAnnouncement("submitted", txActionLabel(action), txHash);
 
       if (txHash) {
         const rpcOutcome = await pollRpcForConfirmation(
@@ -697,18 +855,20 @@ export function useTxLifecycle(
           runningRef.current = false;
           abortControllerRef.current = null;
           finalizeDedupe("error", txHash);
+          const failedMessage = buildTxErrorMessage(
+            new Error("Transaction failed on-chain"),
+            action,
+            "rpc_failure"
+          );
           transition({
             state: "error",
             txHash,
             error: {
               category: "rpc_failure",
-              message: buildTxErrorMessage(
-                new Error("Transaction failed on-chain"),
-                action,
-                "rpc_failure"
-              ),
+              message: failedMessage,
             },
           });
+          emitAnnouncement("failed", txActionLabel(action), txHash, failedMessage);
           return null;
         }
 
@@ -719,14 +879,16 @@ export function useTxLifecycle(
           finalizeDedupe("error", txHash);
           runningRef.current = false;
           abortControllerRef.current = null;
+          const timeoutMessage = `${action} confirmation timed out. Check your transaction status at /tx/${txHash}.`;
           transition({
             state: "error",
             txHash,
             error: {
               category: "rpc_failure",
-              message: `${action} confirmation timed out. Check your transaction status at /tx/${txHash}.`,
+              message: timeoutMessage,
             },
           });
+          emitAnnouncement("failed", txActionLabel(action), txHash, timeoutMessage);
           return null;
         }
         // rpcOutcome === "success" → fall through to indexer_pending
@@ -735,6 +897,7 @@ export function useTxLifecycle(
       // ── Phase: indexer_pending ─────────────────────────────────────────────
       // The transaction is confirmed on-chain; wait for the indexer to pick it up.
       transition({ state: "indexer_pending", txHash });
+      // Already announced as "submitted" — no duplicate announcement.
 
       // Set a timeout: if indexer confirmation doesn't arrive within the
       // configured window we transition to success anyway with an indexer_delay
@@ -750,6 +913,7 @@ export function useTxLifecycle(
         if (resolvedPersistKey) clearPersistedTx(resolvedPersistKey);
         finalizeDedupe("success", txHash);
         transition({ state: "success", txHash });
+        emitAnnouncement("confirmed", txActionLabel(action), txHash);
         return result;
       }
 
@@ -759,10 +923,18 @@ export function useTxLifecycle(
       abortControllerRef.current = null;
       finalizeDedupe("success", txHash);
       transition({ state: "success", txHash });
+      emitAnnouncement("confirmed", txActionLabel(action), txHash);
 
       return result;
     },
-    [defaultOpts, transition, watchDuplicateIntent, clearDedupeWatch]
+    [
+      defaultOpts,
+      transition,
+      watchDuplicateIntent,
+      clearDedupeWatch,
+      emitAnnouncement,
+      resetAnnouncements,
+    ]
   );
 
   const isActive =
@@ -770,7 +942,7 @@ export function useTxLifecycle(
     txState.state !== "success" &&
     txState.state !== "error";
 
-  return { txState, isActive, run, abort, reset };
+  return { txState, isActive, run, abort, reset, lastAnnouncement };
 }
 
 // ── Utility: human-readable label for each state ──────────────────────────────

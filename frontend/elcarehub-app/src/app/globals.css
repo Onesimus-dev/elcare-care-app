@@ -251,6 +251,14 @@
 @layer utilities {
   .text-balance { text-wrap: balance; }
 
+  /* ── Shared visible-focus utility ─────────────────────────
+     Applies the theme-scoped focus ring tokens on keyboard focus
+     only, so pointer/mouse styling is left untouched. */
+  .focus-ring:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
+  }
+
   .animation-delay-100  { animation-delay: 0.1s; }
   .animation-delay-200  { animation-delay: 0.2s; }
   .animation-delay-300  { animation-delay: 0.3s; }
@@ -262,6 +270,19 @@
 
 /* ── Reduced motion — decorative animation stops, status stays ── */
 @media (prefers-reduced-motion: reduce) {
+  /* Global: neutralise all animation/transition emphasis */
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* Decorative motion: shimmer, pulse, spin, bounce, ping, float */
   .shimmer-text,
   .hover-lift,
   .stat-card,
@@ -271,6 +292,14 @@
   .corner-accent,
   .kente-divider,
   .african-divider,
+  .animate-spin,
+  .animate-pulse,
+  .animate-bounce,
+  .animate-ping,
+  .animate-shimmer,
+  .skeleton,
+  .skeleton-shimmer,
+  .loading-spinner,
   .animation-delay-100,
   .animation-delay-200,
   .animation-delay-300,
@@ -278,9 +307,35 @@
   .animation-delay-600,
   .animation-delay-800,
   .animation-delay-1000 {
-    animation-duration: 0.01ms;
-    animation-iteration-count: 1;
-    transition-duration: 0.01ms;
+    animation: none !important;
+    transition: none !important;
+  }
+
+  /* Shimmer text keeps a static, readable gradient instead of moving */
+  .shimmer-text {
+    background-position: 0% center;
+  }
+
+  /* Hover/active transforms become immediate, non-moving state cues */
+  .hover-lift:hover,
+  .stat-card:hover,
+  .btn-primary:hover,
+  .btn-primary:active {
+    transform: none !important;
+  }
+
+  /* Skeletons remain perceivable as static placeholders */
+  .skeleton,
+  .skeleton-shimmer {
+    background-position: 0% center;
+    opacity: 1;
+  }
+
+  /* Spinners remain perceivable as a static ring */
+  .loading-spinner,
+  .animate-spin {
+    opacity: 1;
+    border-color: currentColor;
   }
 
   html {
@@ -292,11 +347,13 @@
   [role='alert'],
   [aria-live],
   .toast,
-  .tx-status {
+  .tx-status,
+  .loading-state,
+  .success-state,
+  .error-state {
     visibility: visible;
     opacity: 1;
-    animation-duration: 0.01ms;
-    animation-iteration-count: 1;
-    transition-duration: 0.01ms;
+    animation: none !important;
+    transition: none !important;
   }
 }

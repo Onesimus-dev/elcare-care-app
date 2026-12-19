@@ -25,6 +25,18 @@ interface BreadcrumbProps {
   className?: string;
 }
 
+/** Returns true only for a usable, non-placeholder href. */
+function isNavigableHref(href?: string): href is string {
+  if (!href) return false;
+  const trimmed = href.trim();
+  if (trimmed === "" || trimmed === "#") return false;
+  // Reject obvious placeholder routes
+  if (/^\/?(placeholder|todo|tbd|undefined|null)(\/|$)/i.test(trimmed)) {
+    return false;
+  }
+  return true;
+}
+
 export function Breadcrumb({ items, className = "" }: BreadcrumbProps) {
   if (items.length === 0) return null;
 
@@ -36,6 +48,7 @@ export function Breadcrumb({ items, className = "" }: BreadcrumbProps) {
       >
         {items.map((item, index) => {
           const isLast = index === items.length - 1;
+          const showLink = !isLast && isNavigableHref(item.href);
           return (
             <li key={index} className="flex items-center gap-1 min-w-0">
               {index > 0 && (
@@ -45,10 +58,17 @@ export function Breadcrumb({ items, className = "" }: BreadcrumbProps) {
                   className="shrink-0 text-white/25"
                 />
               )}
-              {isLast || !item.href ? (
+              {showLink ? (
+                <Link
+                  href={item.href as string}
+                  className="inline-flex items-center min-h-[44px] px-1 -mx-1 truncate max-w-[200px] text-white/50 hover:text-brand-400 transition-colors"
+                >
+                  {item.label}
+                </Link>
+              ) : (
                 <span
                   aria-current={isLast ? "page" : undefined}
-                  className={`truncate max-w-[200px] ${
+                  className={`inline-flex items-center min-h-[44px] truncate max-w-[200px] ${
                     isLast ? "text-white/90 font-medium" : "text-white/50"
                   }`}
                 >
@@ -57,7 +77,7 @@ export function Breadcrumb({ items, className = "" }: BreadcrumbProps) {
               ) : (
                 <Link
                   href={item.href}
-                  className="truncate max-w-[200px] text-white/50 hover:text-brand-400 transition-colors"
+                  className="truncate max-w-[200px] text-white/50 hover:text-brand-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-950 rounded-sm"
                 >
                   {item.label}
                 </Link>

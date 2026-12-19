@@ -7,11 +7,13 @@
 import React from "react";
 import { useWalletContext } from "@/context/WalletContext";
 import { useIncomingOffersWithReconciliation, useAcceptOffer, useRejectOffer } from "@/hooks/useOffers";
-import { stroopsToXlm, Offer, Listing, deriveOfferUIStatus } from "@/lib/contract";
+import { Offer, Listing, deriveOfferUIStatus } from "@/lib/contract";
+import { formatTokenAmount } from "@/lib/amount";
 import { Inbox, Clock, CheckCircle, XCircle, MoreVertical, ArrowUpRight, History, Activity, TrendingUp, Loader2, User, Tag, CalendarClock, ExternalLink, AlertOctagon } from "lucide-react";
 import { WalletGuard } from "@/components/WalletGuard";
 import { SUPPORTED_TOKENS } from "@/config/tokens";
 import { OfferStatusBadge } from "@/components/OfferStatusBadge";
+import { Breadcrumb } from "@/components/Breadcrumb";
 import { clsx } from "clsx";
 import Link from "next/link";
 
@@ -109,6 +111,14 @@ export default function IncomingOffersPage() {
 
       <WalletGuard actionName="To access your offer inbox">
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+
+          <Breadcrumb
+            items={[
+              { label: "Offers", href: "/offers" },
+              { label: "Incoming" },
+            ]}
+            className="mb-8"
+          />
 
           {/* Header — Heritage Glow Design */}
           <div className="relative mb-12 overflow-hidden rounded-[3rem] bg-midnight-900 border border-white/5 shadow-2xl p-8 sm:p-12">
@@ -354,7 +364,13 @@ export default function IncomingOffersPage() {
                           <div className="flex flex-col gap-1 mb-10">
                             <p className="text-[10px] font-bold text-white/40 uppercase tracking-[0.2em]">Offered Price</p>
                             <div className="flex items-baseline gap-2">
-                              <span className="font-display text-4xl font-bold text-white">{stroopsToXlm(o.amount)}</span>
+                              <span className="font-display text-4xl font-bold text-white">
+                                {formatTokenAmount(
+                                  o.amount,
+                                  SUPPORTED_TOKENS.find((t) => t.address === o.token),
+                                  { showSymbol: false }
+                                )}
+                              </span>
                               <span className="text-[11px] font-bold text-brand-400 uppercase tracking-widest">{getTokenSymbol(o.token)}</span>
                             </div>
                           </div>

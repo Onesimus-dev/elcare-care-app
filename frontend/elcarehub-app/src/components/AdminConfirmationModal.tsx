@@ -9,11 +9,27 @@ interface AdminConfirmationModalProps {
   onConfirm: () => void;
   title: string;
   actionDescription: string;
+  /** Explicit identifier of the listing, offer, auction, artist, or contract affected. */
+  affectedResource?: string;
   consequences: string[];
   isProcessing?: boolean;
   confirmText?: string;
+  /** Explicit cancel button wording (e.g. "Keep Listing", "Keep Offer"). Default: "Cancel" */
+  cancelText?: string;
   confirmVariant?: "danger" | "warning" | "info";
+  /** Backwards-compatible alias for `confirmVariant`. */
+  variant?: "danger" | "warning" | "info";
+  /** Explicit text severity label so warnings never rely on icon or color alone. */
+  severityLabel?: string;
+  /** Non-blocking inline notice shown when wallet signing is cancelled or returns without receipt. */
+  walletStatusNote?: string | null;
 }
+
+const DEFAULT_SEVERITY_LABELS: Record<"danger" | "warning" | "info", string> = {
+  danger: "Irreversible on-chain action",
+  warning: "High-impact on-chain action",
+  info: "On-chain confirmation required",
+};
 
 export function AdminConfirmationModal({
   isOpen,
@@ -21,11 +37,19 @@ export function AdminConfirmationModal({
   onConfirm,
   title,
   actionDescription,
+  affectedResource,
   consequences,
   isProcessing = false,
   confirmText = "Confirm Action",
-  confirmVariant = "danger",
+  cancelText = "Cancel",
+  confirmVariant,
+  variant,
+  severityLabel,
+  walletStatusNote,
 }: AdminConfirmationModalProps) {
+  const resolvedVariant = confirmVariant ?? variant ?? "danger";
+  const resolvedSeverityLabel =
+    severityLabel ?? DEFAULT_SEVERITY_LABELS[resolvedVariant];
   const { dialogRef, titleId, descriptionId } = useModalA11y(isOpen, () => {
     if (!isProcessing) onClose();
   });
@@ -33,8 +57,8 @@ export function AdminConfirmationModal({
   if (!isOpen) return null;
 
   const statusMessage = isProcessing
-    ? `${confirmText.replace(/\.\.\.$/, "")} in progress. Please keep this window open.`
-    : "";
+    ? `${confirmText.replace(/\.\.\.$/, "")} awaiting wallet signature and Stellar ledger confirmation. Nothing is finalized on-chain until a receipt is returned.`
+    : walletStatusNote ?? "";
 
   const variantClasses = {
     danger: "bg-red-600 hover:bg-red-700 focus:ring-red-500 shadow-red-200",
@@ -46,6 +70,12 @@ export function AdminConfirmationModal({
     danger: "text-red-600 bg-red-50",
     warning: "text-orange-600 bg-orange-50",
     info: "text-brand-600 bg-brand-50",
+  };
+
+  const badgeClasses = {
+    danger: "bg-red-50 text-red-700 border-red-200",
+    warning: "bg-orange-50 text-orange-700 border-orange-200",
+    info: "bg-brand-50 text-brand-700 border-brand-200",
   };
 
   return (
@@ -70,18 +100,26 @@ export function AdminConfirmationModal({
         <StatusAnnouncer message={statusMessage} />
 
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-gray-100 p-6">
-          <div className="flex items-center gap-3">
-            <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${iconClasses[confirmVariant]}`} aria-hidden="true">
+        <div className="flex items-start justify-between border-b border-gray-100 p-6">
+          <div className="flex items-start gap-3">
+            <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${iconClasses[resolvedVariant]}`} aria-hidden="true">
               <ShieldAlert className="h-6 w-6" />
             </div>
-            <h3 id={titleId} className="font-display text-xl font-bold text-midnight-950">{title}</h3>
+            <div>
+              <span
+                data-testid="confirmation-severity-label"
+                className={`mb-1.5 inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${badgeClasses[resolvedVariant]}`}
+              >
+                {resolvedSeverityLabel}
+              </span>
+              <h3 id={titleId} className="font-display text-xl font-bold text-midnight-950">{title}</h3>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Cancel and close dialog"
-            className="rounded-full p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 disabled:pointer-events-none disabled:opacity-40"
+            className="-m-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 disabled:pointer-events-none disabled:opacity-40"
             disabled={isProcessing}
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -90,15 +128,27 @@ export function AdminConfirmationModal({
 
         {/* Content */}
         <div className="p-6">
-          <div id={descriptionId} className="mb-6 rounded-2xl bg-gray-50 p-4 text-sm text-gray-600 border border-gray-100">
-            <p className="font-medium text-midnight-900 mb-2">You are about to:</p>
-            <p className="leading-relaxed">{actionDescription}</p>
+          <div id={descriptionId} className="mb-5 rounded-2xl bg-gray-50 p-4 text-sm text-gray-600 border border-gray-100 space-y-2">
+            <div>
+              <p className="font-medium text-midnight-900 mb-1">Action: {title}</p>
+              <p className="leading-relaxed">{actionDescription}</p>
+            </div>
+            {affectedResource && (
+              <div className="pt-2 border-t border-gray-200/70" data-testid="confirmation-affected-resource">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                  Affected Resource
+                </p>
+                <p className="mt-0.5 font-mono text-xs text-midnight-900 break-all">
+                  {affectedResource}
+                </p>
+              </div>
+            )}
           </div>
 
-          <div className="mb-8">
-            <p className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-gray-400">
+          <div className="mb-6">
+            <p className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-gray-500">
               <AlertTriangle className="h-3.5 w-3.5 text-orange-500" aria-hidden="true" />
-              Potential Consequences
+              Consequences
             </p>
             <ul className="space-y-2">
               {consequences.map((c, i) => (
@@ -110,13 +160,24 @@ export function AdminConfirmationModal({
             </ul>
           </div>
 
+          {walletStatusNote && (
+            <div
+              role="status"
+              data-testid="confirmation-wallet-note"
+              className="mb-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900"
+            >
+              {walletStatusNote}
+            </div>
+          )}
+
           <div className="flex flex-col gap-3">
             <button
               type="button"
               onClick={onConfirm}
               disabled={isProcessing}
               aria-busy={isProcessing}
-              className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-bold text-white shadow-lg transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 active:scale-95 disabled:opacity-50 disabled:active:scale-100 ${variantClasses[confirmVariant]}`}
+              data-testid="confirmation-confirm-btn"
+              className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-bold text-white shadow-lg transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 active:scale-95 disabled:opacity-50 disabled:active:scale-100 ${variantClasses[resolvedVariant]}`}
             >
               {isProcessing ? (
                 <>
@@ -131,17 +192,18 @@ export function AdminConfirmationModal({
               type="button"
               onClick={onClose}
               disabled={isProcessing}
-              className="w-full rounded-2xl py-3 text-sm font-semibold text-gray-500 transition-colors hover:bg-gray-50 hover:text-gray-700 disabled:pointer-events-none disabled:opacity-40"
+              data-testid="confirmation-cancel-btn"
+              className="w-full rounded-2xl py-3 text-sm font-semibold text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-800 disabled:pointer-events-none disabled:opacity-40"
             >
-              Cancel
+              {cancelText}
             </button>
           </div>
         </div>
 
         {/* Footer Note */}
-        <div className="bg-gray-50/50 px-6 py-4 text-center">
-          <p className="text-[10px] font-medium uppercase tracking-widest text-gray-400">
-            Requires Wallet Signature to proceed
+        <div className="bg-gray-50/70 px-6 py-4 text-center border-t border-gray-100">
+          <p className="text-[11px] font-medium text-gray-500 leading-snug">
+            Requires wallet signature. Changes take effect on-chain only after Stellar ledger confirmation—closing the wallet prompt leaves this confirmation open without modifying on-chain state.
           </p>
         </div>
       </div>

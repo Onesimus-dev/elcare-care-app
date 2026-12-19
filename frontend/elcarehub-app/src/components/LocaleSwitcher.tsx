@@ -51,7 +51,7 @@ export function LocaleSwitcher() {
             lang={loc}
             onClick={() => setLocale(loc)}
             data-testid={`locale-${loc}`}
-            className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition-all duration-200 ${
+            className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 ${
               isActive
                 ? 'bg-brand-500/30 text-white shadow-sm'
                 : 'text-white/45 hover:text-white/80 hover:bg-white/5'

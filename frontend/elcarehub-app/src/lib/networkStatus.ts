@@ -343,3 +343,218 @@ export function getTargetNetworkLabel(
   if (expectedPassphrase.toLowerCase().includes("public")) return "Stellar Mainnet";
   return "Configured Stellar network";
 }
+
+// ── Network failure classification ────────────────────────────────────────────
+
+/**
+ * How a network failure should be presented to the user.
+ *
+ * - "retriable"        : the request definitely did not reach the network (or
+ *                        was rejected before submission) — retrying is safe.
+ * - "wait"             : transient condition (timeout, rate limit, node lag) —
+ *                        the user should wait before retrying; a retry is safe
+ *                        only after the wait, and the UI must not auto-resubmit.
+ * - "do_not_resubmit"  : the transaction may already have been submitted or its
+ *                        status is uncertain — never offer a retry action; warn
+ *                        the user against duplicate submission.
+ */
+export type NetworkFailureCategory = "retriable" | "wait" | "do_not_resubmit";
+
+export interface NetworkFailureClassification {
+  category: NetworkFailureCategory;
+  /** Short user-facing title for the failure */
+  title: string;
+  /** User-facing explanation of what happened */
+  message: string;
+  /** Whether a retry action may be shown */
+  canRetry: boolean;
+  /** Whether the user should wait before trying again */
+  shouldWait: boolean;
+  /** Whether the UI must warn against duplicate submission */
+  warnDuplicate: boolean;
+  /** Suggested wait time in ms when shouldWait is true */
+  retryAfterMs?: number;
+}
+
+/**
+ * Extract a lower-cased, searchable string from an unknown error value.
+ */
+function errorText(error: unknown): string {
+  if (error == null) return "";
+  if (typeof error === "string") return error.toLowerCase();
+  if (error instanceof Error) return `${error.name} ${error.message}`.toLowerCase();
+  if (typeof error === "object") {
+    const e = error as Record<string, unknown>;
+    const parts: string[] = [];
+    for (const key of ["name", "message", "code", "status", "detail", "reason"]) {
+      const v = e[key];
+      if (typeof v === "string" || typeof v === "number") parts.push(String(v));
+    }
+    return parts.join(" ").toLowerCase();
+  }
+  return String(error).toLowerCase();
+}
+
+// Patterns that indicate the transaction may already have been submitted or
+// that its status cannot be determined — retrying could duplicate it.
+const UNCERTAIN_TX_PATTERNS: RegExp[] = [
+  /tx_bad_seq/,
+  /bad sequence/,
+  /sequence number/,
+  /already (been )?submitted/,
+  /duplicate/,
+  /tx_too_late/,
+  /tx_too_early/,
+  /timeout/,
+  /timed out/,
+  /time-out/,
+  /network (error|failure|unavailable)/,
+  /failed to fetch/,
+  /fetch failed/,
+  /econnreset/,
+  /socket hang up/,
+  /connection (reset|closed|lost)/,
+  /unknown (status|result)/,
+  /status (is )?unknown/,
+  /pending/,
+  /inconclusive/,
+];
+
+// Patterns that indicate a transient condition where waiting is appropriate.
+const WAIT_PATTERNS: RegExp[] = [
+  /rate limit/,
+  /too many requests/,
+  /429/,
+  /503/,
+  /502/,
+  /504/,
+  /service unavailable/,
+  /temporarily unavailable/,
+  /try again later/,
+  /busy/,
+  /congest/,
+  /ledger.*(not|not yet).*(close|closed)/,
+  /node.*(behind|syncing)/,
+];
+
+// Patterns that indicate the request was rejected before submission — safe to retry.
+const RETRIABLE_PATTERNS: RegExp[] = [
+  /user (rejected|declined|cancell?ed)/,
+  /rejected by user/,
+  /denied by user/,
+  /request (was )?cancell?ed/,
+  /not connected/,
+  /wallet (not|is not) connected/,
+  /wrong network/,
+  /network mismatch/,
+  /insufficient (fee|balance)/,
+  /tx_insufficient_balance/,
+  /tx_bad_auth/,
+  /invalid (address|amount|destination)/,
+  /simulation failed/,
+];
+
+/**
+ * Classify a network/transaction failure into a retry-safety category.
+ *
+ * The classification is intentionally conservative: when the error cannot be
+ * confidently identified as safe to retry, it is treated as "do_not_resubmit"
+ * so the UI never encourages a duplicate transaction submission.
+ *
+ * @param error   The thrown error, rejection reason, or decoded error object
+ * @param opts.hasSubmitted  Optional hint that the transaction was already
+ *                           handed to the network (forces do_not_resubmit)
+ */
+export function classifyNetworkFailure(
+  error: unknown,
+  opts?: { hasSubmitted?: boolean }
+): NetworkFailureClassification {
+  if (opts?.hasSubmitted) {
+    return {
+      category: "do_not_resubmit",
+      title: "Transaction status uncertain",
+      message:
+        "This transaction may already have been submitted. Do not resubmit — " +
+        "check your wallet or transaction history before trying again.",
+      canRetry: false,
+      shouldWait: false,
+      warnDuplicate: true,
+    };
+  }
+
+  const text = errorText(error);
+
+  if (UNCERTAIN_TX_PATTERNS.some((re) => re.test(text))) {
+    return {
+      category: "do_not_resubmit",
+      title: "Transaction status uncertain",
+      message:
+        "We could not confirm whether this transaction reached the network. " +
+        "Do not resubmit — check your wallet or transaction history first to " +
+        "avoid a duplicate transaction.",
+      canRetry: false,
+      shouldWait: false,
+      warnDuplicate: true,
+    };
+  }
+
+  if (WAIT_PATTERNS.some((re) => re.test(text))) {
+    return {
+      category: "wait",
+      title: "Network is busy",
+      message:
+        "The network is temporarily unavailable or busy. Please wait a moment " +
+        "before trying again.",
+      canRetry: true,
+      shouldWait: true,
+      warnDuplicate: false,
+      retryAfterMs: 5_000,
+    };
+  }
+
+  if (RETRIABLE_PATTERNS.some((re) => re.test(text))) {
+    return {
+      category: "retriable",
+      title: "Request not completed",
+      message:
+        "The request did not go through. It is safe to try again.",
+      canRetry: true,
+      shouldWait: false,
+      warnDuplicate: false,
+    };
+  }
+
+  // Unknown error — be conservative and warn against duplicate submission.
+  return {
+    category: "do_not_resubmit",
+    title: "Transaction status uncertain",
+    message:
+      "Something went wrong and we cannot confirm whether the transaction was " +
+      "submitted. Do not resubmit — check your wallet or transaction history " +
+      "before trying again.",
+    canRetry: false,
+    shouldWait: false,
+    warnDuplicate: true,
+  };
+}
+
+/**
+ * Convenience helper: returns true only when it is safe to show a retry action.
+ */
+export function isSafeToRetry(
+  error: unknown,
+  opts?: { hasSubmitted?: boolean }
+): boolean {
+  return classifyNetworkFailure(error, opts).canRetry;
+}
+
+/**
+ * Returns user-facing copy warning against duplicate submission when the
+ * transaction status is uncertain. Suitable for inline error banners.
+ */
+export function getUncertainStatusWarning(): string {
+  return (
+    "Your transaction may already have been submitted. Do not resubmit — " +
+    "check your wallet or transaction history to confirm its status first."
+  );
+}

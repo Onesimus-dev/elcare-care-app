@@ -48,12 +48,15 @@ export function SearchFilter({
     });
   };
 
-  const hasActiveFilters = 
-    filters.search !== "" || 
-    filters.status !== "All" || 
-    filters.category !== "All" || 
-    filters.minPrice !== "" || 
-    filters.maxPrice !== "";
+  const activeFilterCount = [
+    filters.search !== "",
+    filters.status !== "All",
+    filters.category !== "All",
+    filters.minPrice !== "",
+    filters.maxPrice !== "",
+  ].filter(Boolean).length;
+
+  const hasActiveFilters = activeFilterCount > 0;
 
   return (
     <div className="sticky top-16 z-30 border-b border-gray-200 bg-white/95 backdrop-blur-sm shadow-sm transition-all duration-300">
@@ -78,20 +81,31 @@ export function SearchFilter({
             />
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
             <button
+              type="button"
               onClick={() => setShowFilters(!showFilters)}
-              className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition-all ${
+              aria-expanded={showFilters}
+              aria-controls="advanced-filters-panel"
+              aria-label={
+                hasActiveFilters
+                  ? `Advanced Filters, ${activeFilterCount} active ${activeFilterCount === 1 ? "filter" : "filters"}`
+                  : "Advanced Filters"
+              }
+              className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
                 showFilters || hasActiveFilters
                   ? "border-brand-500 bg-brand-50 text-brand-600 shadow-sm"
                   : "border-gray-200 text-gray-600 hover:bg-gray-50"
               }`}
             >
-              <SlidersHorizontal size={16} />
+              <SlidersHorizontal size={16} aria-hidden="true" />
               <span className="hidden sm:inline">Advanced Filters</span>
               <span className="sm:hidden">Filters</span>
               {hasActiveFilters && (
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-500 text-[10px] text-white">
+                <span
+                  aria-hidden="true"
+                  className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-500 text-[10px] text-white"
+                >
                   !
                 </span>
               )}
@@ -103,9 +117,10 @@ export function SearchFilter({
                 className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
               />
               <select
+                aria-label="Sort results"
                 value={filters.sort}
                 onChange={(e) => onFilterChange({ sort: e.target.value as SortOption })}
-                className="appearance-none rounded-xl border border-gray-200 bg-gray-50 py-3 pl-12 pr-10 text-sm font-semibold text-gray-700 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/10 cursor-pointer shadow-sm transition-all"
+                className="appearance-none rounded-xl border border-gray-200 bg-gray-50 py-3 pl-12 pr-10 text-sm font-semibold text-gray-700 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 cursor-pointer shadow-sm transition-all"
               >
                 {SORT_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -118,6 +133,7 @@ export function SearchFilter({
         </div>
 
         <div
+          id="advanced-filters-panel"
           className={`overflow-hidden transition-all duration-300 ease-in-out ${
             showFilters ? "mt-6 max-h-[500px] opacity-100" : "max-h-0 opacity-0"
           }`}
@@ -131,8 +147,10 @@ export function SearchFilter({
                 {STATUS_FILTERS.map((status) => (
                   <button
                     key={status}
+                    type="button"
+                    aria-pressed={filters.status === status}
                     onClick={() => onFilterChange({ status })}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
                       filters.status === status
                         ? "bg-brand-500 text-white shadow-md shadow-brand-500/20"
                         : "bg-white text-gray-600 border border-gray-200 hover:border-brand-300"
@@ -192,10 +210,11 @@ export function SearchFilter({
             </p>
             {hasActiveFilters && (
               <button
+                type="button"
                 onClick={clearFilters}
-                className="flex items-center gap-1.5 text-sm font-bold text-brand-600 hover:text-brand-700 transition-colors"
+                className="flex items-center gap-1.5 rounded-md text-sm font-bold text-brand-600 hover:text-brand-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
               >
-                <X size={14} />
+                <X size={14} aria-hidden="true" />
                 Reset All Filters
               </button>
             )}

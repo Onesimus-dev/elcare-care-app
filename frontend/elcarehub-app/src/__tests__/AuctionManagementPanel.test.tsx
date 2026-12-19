@@ -114,4 +114,19 @@ describe("AuctionManagementPanel cancellation", () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId("admin-confirmation-modal")).not.toBeInTheDocument();
   });
+
+  it("keeps cancel confirmation copy visible if wallet prompt is closed without confirming (Issue #1249)", async () => {
+    mockCancel.mockResolvedValueOnce(false);
+    const user = userEvent.setup();
+    const { onChanged } = renderPanel();
+
+    await user.click(screen.getByTestId("cancel-auction-btn"));
+    await user.click(screen.getByTestId("confirm-cancel-auction-btn"));
+
+    await waitFor(() => expect(mockCancel).toHaveBeenCalledWith(42));
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(screen.getByTestId("cancel-auction-modal")).toBeInTheDocument();
+    expect(screen.getByText(/irreversible on-chain action/i)).toBeInTheDocument();
+    expect(screen.getByText(/wallet prompt was closed/i)).toBeInTheDocument();
+  });
 });

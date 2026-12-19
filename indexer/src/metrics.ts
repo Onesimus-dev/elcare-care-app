@@ -12,20 +12,100 @@ export { requestIdMiddleware as requestLogger };
 // Enable default metrics (CPU, memory, etc.)
 client.collectDefaultMetrics();
 
+// ── Grafana dashboard label guidance (Issue #1217) ────────────────────────────
+//
+// Dashboard panels must stay comparable across releases, so every metric that
+// feeds a Grafana panel carries the same small set of *bounded* dimensions.
+// The label matrix below is the contract between this file and the dashboards
+// documented in DEPLOYMENT.md ("Grafana Dashboard Label Guidance").
+//
+// | Label        | Source env var            | Example value        | Bounded? | Notes |
+// |--------------|---------------------------|----------------------|----------|-------|
+// | `deployment` | `DEPLOYMENT_ENV`          | `production`         | yes      | Environment/stage, never a hostname or pod name. |
+// | `release`    | `RELEASE_VERSION`         | `1.4.2`              | yes      | Semver of the running build; changes only on deploy. |
+// | `network`    | `STELLAR_NETWORK`         | `testnet`            | yes      | `mainnet` \| `testnet` \| `futurenet`. |
+// | `contract`   | `CONTRACT_ID`             | `CABC...XYZ`         | yes      | Marketplace contract id; one value per deployment. |
+// | `provider`   | `RPC_PROVIDER`            | `stellar-rpc`        | yes      | RPC provider family, never a URL or API key. |
+// | `lease_role` | `WORKER_LEASE_ROLE`       | `indexer`            | yes      | Worker role holding the lease. |
+// | `instance`   | `INDEXER_INSTANCE_ID`     | `indexer-0`          | yes      | Stable per-instance id (StatefulSet ordinal / pod name). |
+//
+// `instance` is the *only* dimension dashboards use to select a single indexer
+// or all indexers: panels define a Grafana variable `$instance` with
+// `label_values(indexer_build_info, instance)` and `All` enabled, then filter
+// with `instance=~"$instance"`. Because the label is attached to every metric
+// below, switching between one instance and all instances never requires
+// editing a query.
+//
+// Unbounded dimensions (wallet addresses, IPs, ledger sequences, tx hashes,
+// raw URLs, error messages) must never be used as label values — see the
+// abuse-detection metrics for the `key_type` pattern that keeps them bounded.
+
+function envLabel(name: string, fallback: string): string {
+  const value = process.env[name]?.trim();
+  return value && value.length > 0 ? value : fallback;
+}
+
+/** Stable, bounded deployment dimensions shared by every indexer metric. */
+export const DASHBOARD_LABELS = {
+  deployment: envLabel('DEPLOYMENT_ENV', 'development'),
+  release: envLabel('RELEASE_VERSION', 'unknown'),
+  network: envLabel('STELLAR_NETWORK', 'testnet'),
+  contract: envLabel('CONTRACT_ID', 'unknown'),
+  provider: envLabel('RPC_PROVIDER', 'stellar-rpc'),
+  lease_role: envLabel('WORKER_LEASE_ROLE', 'indexer'),
+  instance: envLabel('INDEXER_INSTANCE_ID', 'indexer-0'),
+} as const;
+
+export type DashboardLabelName = keyof typeof DASHBOARD_LABELS;
+
+/** Ordered list of the bounded dashboard label names. */
+export const DASHBOARD_LABEL_NAMES = Object.keys(DASHBOARD_LABELS) as DashboardLabelName[];
+
+/**
+ * Merge the bounded dashboard labels with any metric-specific labels.
+ * Metric-specific labels always win on collision so a metric can override a
+ * default (e.g. a per-role lease counter) without losing the shared set.
+ */
+export function withDashboardLabels(
+  extra: readonly string[] = [],
+): string[] {
+  const merged = new Set<string>(DASHBOARD_LABEL_NAMES);
+  for (const label of extra) {
+    merged.add(label);
+  }
+  return [...merged];
+}
+
+/**
+ * `indexer_build_info` exposes the bounded dashboard dimensions as a constant
+ * gauge with value 1. Dashboards join on it (or use it to populate the
+ * `$instance`, `$release`, `$network` and `$deployment` template variables)
+ * without adding those labels to every series.
+ */
+export const indexerBuildInfo = new client.Gauge({
+  name: 'indexer_build_info',
+  help: 'Constant 1 with the bounded deployment/release/network/contract/provider/lease/instance labels for Grafana dashboards',
+  labelNames: withDashboardLabels(),
+});
+indexerBuildInfo.set({ ...DASHBOARD_LABELS }, 1);
+
 // Custom Metrics
 export const latestLedgerProcessedGauge = new client.Gauge({
   name: 'indexer_latest_ledger_processed',
   help: 'The sequence number of the latest ledger processed by the indexer',
+  labelNames: withDashboardLabels(),
 });
 
 export const networkLatestLedgerGauge = new client.Gauge({
   name: 'indexer_network_latest_ledger',
   help: 'The sequence number of the latest ledger on the Stellar network',
+  labelNames: withDashboardLabels(),
 });
 
 export const syncLatencyGauge = new client.Gauge({
   name: 'indexer_sync_latency_ledgers',
   help: 'The difference between the latest network ledger and the processed ledger',
+  labelNames: withDashboardLabels(),
 });
 
 export const rpcRetryExhaustedCounter = new client.Counter({
@@ -90,6 +170,7 @@ export const httpRequestDurationSeconds = new client.Histogram({
 export const stalledGauge = new client.Gauge({
   name: 'indexer_stalled',
   help: '1 when the indexer has not advanced within the stall threshold, 0 otherwise',
+  labelNames: withDashboardLabels(),
 });
 
 /**
@@ -178,6 +259,7 @@ export const sseActiveConnectionsGauge = new client.Gauge({
 export const syncLagLedgersGauge = new client.Gauge({
   name: 'elcarehub_sync_lag_ledgers',
   help: 'Number of ledgers the indexer is behind the network tip',
+  labelNames: withDashboardLabels(),
 });
 
 // ── Per-endpoint and per-event histograms ─────────────────────────────────────
@@ -308,30 +390,31 @@ export const sseSubscriberReconnectsTotal = new client.Counter({
 export const indexerLeaseAcquisitionsTotal = new client.Counter({
   name: 'elcarehub_lease_acquisitions_total',
   help: 'Total successful lease acquisitions',
-  labelNames: ['role'],
+  labelNames: withDashboardLabels(['role']),
 });
 
 export const indexerLeaseRenewalsTotal = new client.Counter({
   name: 'elcarehub_lease_renewals_total',
   help: 'Total successful lease renewals',
-  labelNames: ['role'],
+  labelNames: withDashboardLabels(['role']),
 });
 
 export const indexerLeaseLostTotal = new client.Counter({
   name: 'elcarehub_lease_lost_total',
   help: 'Total times a worker lost its lease',
-  labelNames: ['role'],
+  labelNames: withDashboardLabels(['role']),
 });
 
 export const indexerLeaseContentionTotal = new client.Counter({
   name: 'elcarehub_lease_contention_total',
   help: 'Total lease acquisition contentions',
-  labelNames: ['role'],
+  labelNames: withDashboardLabels(['role']),
 });
 
 export const indexerWorkerLeaseGauge = new client.Gauge({
   name: 'elcarehub_worker_lease_held',
   help: '1 when this instance holds the active worker lease, 0 otherwise',
+  labelNames: withDashboardLabels(),
 });
 
 // ── Keeper metrics ────────────────────────────────────────────────────────────
@@ -711,6 +794,37 @@ export const abuseDetectionRedisFailureTotal = new client.Counter({
 
 // ── Expose metrics handler ────────────────────────────────────────────────────
 
+/**
+ * Populate the bounded dashboard labels on every metric that declares them.
+ *
+ * Called once at startup (and safe to call again after a config reload) so
+ * dashboards can filter by `instance=~"$instance"` on any panel without the
+ * call sites having to pass the shared labels on every `.inc()` / `.set()`.
+ * Metrics that already carry a value for a label keep it; only missing labels
+ * are filled in.
+ */
+export function applyDashboardLabels(): void {
+  const metrics = client.register.getMetricsAsArray();
+  for (const metric of metrics) {
+    const labelNames = (metric as { labelNames?: string[] }).labelNames;
+    if (!Array.isArray(labelNames)) continue;
+    const shared = DASHBOARD_LABEL_NAMES.filter((name) => labelNames.includes(name));
+    if (shared.length === 0) continue;
+
+    const labels: Record<string, string> = {};
+    for (const name of shared) {
+      labels[name] = DASHBOARD_LABELS[name];
+    }
+
+    const gauge = metric as client.Gauge<string>;
+    if (typeof gauge.set === 'function' && gauge.get && gauge.get().values.length === 0) {
+      gauge.set(labels, 0);
+    }
+  }
+}
+
+applyDashboardLabels();
+
 export async function handleMetrics(req: express.Request, res: express.Response) {
   try {
     res.set('Content-Type', client.register.contentType);
@@ -731,6 +845,7 @@ export async function handleMetrics(req: express.Request, res: express.Response)
 export const ledgerLagGauge = new client.Gauge({
   name: 'indexer_ledger_lag',
   help: 'Current number of ledgers the indexer is behind the network tip',
+  labelNames: withDashboardLabels(),
 });
 
 /**
@@ -761,6 +876,7 @@ export const openGapsLedgersTotalGauge = new client.Gauge({
 export const rpcLatencySeconds = new client.Histogram({
   name: 'indexer_rpc_latency_seconds',
   help: 'RPC call latency in seconds (histogram for p50/p95/p99)',
+  labelNames: withDashboardLabels(),
   buckets: [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30],
 });
 
@@ -772,6 +888,7 @@ export const rpcLatencySeconds = new client.Histogram({
 export const dbPoolConnectionsUsedGauge = new client.Gauge({
   name: 'indexer_db_pool_connections_used',
   help: 'Current number of connections in use from the read DB pool',
+  labelNames: withDashboardLabels(),
 });
 
 /**
@@ -781,6 +898,7 @@ export const dbPoolConnectionsUsedGauge = new client.Gauge({
 export const sseConnectionsGauge = new client.Gauge({
   name: 'indexer_sse_connections',
   help: 'Current number of active SSE client connections',
+  labelNames: withDashboardLabels(),
 });
 
 /**
@@ -791,6 +909,7 @@ export const sseConnectionsGauge = new client.Gauge({
 export const metadataQueueDepthGauge = new client.Gauge({
   name: 'indexer_metadata_queue_depth',
   help: 'Current number of pending jobs in the metadata enrichment queue',
+  labelNames: withDashboardLabels(),
 });
 
 /**
@@ -801,5 +920,5 @@ export const metadataQueueDepthGauge = new client.Gauge({
 export const metadataQueueDepthByPriorityGauge = new client.Gauge({
   name: 'indexer_metadata_queue_depth_by_priority',
   help: 'Metadata queue depth by priority tier (high, normal, low)',
-  labelNames: ['priority'],
+  labelNames: withDashboardLabels(['priority']),
 });

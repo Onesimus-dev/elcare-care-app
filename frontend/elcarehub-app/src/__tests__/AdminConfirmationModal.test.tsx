@@ -124,4 +124,29 @@ describe("AdminConfirmationModal", () => {
 
     expect(document.activeElement).toBe(triggerBtn);
   });
+
+  it("renders explicit text severity label, affected resource, cancel wording, and receipt-safe footer (Issue #1249)", () => {
+    render(
+      <AdminConfirmationModal
+        {...defaultProps}
+        title="Withdraw Offer"
+        affectedResource="Offer #12 on Listing #4 (5 XLM)"
+        cancelText="Keep Offer"
+        variant="danger"
+        walletStatusNote="Wallet prompt was closed. Your offer remains pending on-chain."
+      />
+    );
+
+    expect(screen.getByTestId("confirmation-severity-label")).toHaveTextContent(
+      /irreversible on-chain action/i
+    );
+    expect(screen.getByTestId("confirmation-affected-resource")).toHaveTextContent(
+      "Offer #12 on Listing #4 (5 XLM)"
+    );
+    expect(screen.getByRole("button", { name: "Keep Offer" })).toBeInTheDocument();
+    expect(screen.getByTestId("confirmation-wallet-note")).toHaveTextContent(
+      /wallet prompt was closed/i
+    );
+    expect(screen.getByText(/only after Stellar ledger confirmation/i)).toBeInTheDocument();
+  });
 });

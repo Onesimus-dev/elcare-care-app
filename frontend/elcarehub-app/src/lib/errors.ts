@@ -120,6 +120,153 @@ export function isServerError(err: unknown): boolean {
   return isAxiosError(err) && (err.response?.status ?? 0) >= 500;
 }
 
+// ── Retry classification ──────────────────────────────────────
+
+/**
+ * How a caller should react to a failure.
+ *
+ * - `retriable`: the request definitely did not take effect, so it is safe to
+ *   offer a retry action.
+ * - `wait`: the failure is transient but the outcome is unknown or the server
+ *   is temporarily unavailable; show a "try again later" message and avoid
+ *   automatic resubmission.
+ * - `do-not-resubmit`: the request may already have been accepted (or the
+ *   failure is not recoverable by retrying); never offer a retry action and
+ *   warn the user against duplicate submission.
+ */
+export type RetryCategory = "retriable" | "wait" | "do-not-resubmit";
+
+/**
+ * Optional context describing the transaction intent behind a failure. Used to
+ * decide whether a retry is safe: a failure that occurs *after* a transaction
+ * was submitted (or while its status is uncertain) must never be retried
+ * blindly, because the transaction may already exist on-chain.
+ */
+export interface RetryContext {
+  /** True when the transaction was already signed/submitted before failing. */
+  submitted?: boolean;
+  /** True when the transaction status could not be confirmed. */
+  statusUncertain?: boolean;
+  /** True when the failure happened while only reading/preparing (no submission). */
+  readOnly?: boolean;
+}
+
+export interface RetryClassification {
+  category: RetryCategory;
+  /** True only when it is safe to show a retry action to the user. */
+  canRetry: boolean;
+  /** True when the UI must warn the user against duplicate submission. */
+  warnDuplicateSubmission: boolean;
+  /** User-facing copy appropriate for the category. */
+  message: string;
+}
+
+export const RETRY_MESSAGES = {
+  retriable:
+    "The request didn't go through. You can safely try again.",
+  wait: "The network is having trouble right now. Please wait a moment and try again later.",
+  doNotResubmit:
+    "We couldn't confirm whether your transaction was submitted. Do not resubmit — check your wallet or transaction history first to avoid a duplicate transaction.",
+} as const;
+
+/**
+ * Classifies a failure into a retry category using the existing error-decoder
+ * utilities (`isUserRejectionError`, `isNetworkError`, `isServerError`,
+ * `extractSorobanContractCode`) plus optional transaction intent context.
+ *
+ * A retry action should only be shown when `canRetry` is true. When
+ * `warnDuplicateSubmission` is true the UI must warn against resubmitting.
+ */
+export function classifyRetry(
+  error: unknown,
+  context: RetryContext = {}
+): RetryClassification {
+  const { submitted = false, statusUncertain = false, readOnly = false } = context;
+
+  // User explicitly declined signing — nothing was submitted, safe to retry.
+  if (isUserRejectionError(error)) {
+    return {
+      category: "retriable",
+      canRetry: true,
+      warnDuplicateSubmission: false,
+      message: "You cancelled the request. You can try again when you're ready.",
+    };
+  }
+
+  // A contract-level revert means the transaction was rejected on-chain and
+  // did not take effect; it is safe to retry after fixing the cause.
+  const rawMessage =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : "";
+  if (rawMessage && extractSorobanContractCode(rawMessage) !== null) {
+    return {
+      category: "retriable",
+      canRetry: true,
+      warnDuplicateSubmission: false,
+      message: getReadableErrorMessage(error),
+    };
+  }
+
+  // If the transaction may already exist, never offer a retry.
+  if (submitted || statusUncertain) {
+    return {
+      category: "do-not-resubmit",
+      canRetry: false,
+      warnDuplicateSubmission: true,
+      message: RETRY_MESSAGES.doNotResubmit,
+    };
+  }
+
+  // Network failure with no submission yet: transient, wait and retry later.
+  if (isNetworkError(error)) {
+    if (readOnly) {
+      return {
+        category: "retriable",
+        canRetry: true,
+        warnDuplicateSubmission: false,
+        message: RETRY_MESSAGES.retriable,
+      };
+    }
+    return {
+      category: "wait",
+      canRetry: false,
+      warnDuplicateSubmission: false,
+      message: RETRY_MESSAGES.wait,
+    };
+  }
+
+  // Server-side 5xx: transient, wait before retrying.
+  if (isServerError(error)) {
+    return {
+      category: "wait",
+      canRetry: false,
+      warnDuplicateSubmission: false,
+      message: RETRY_MESSAGES.wait,
+    };
+  }
+
+  // 4xx client errors are actionable by the user and safe to retry.
+  if (isAxiosError(error) && (error.response?.status ?? 0) >= 400) {
+    return {
+      category: "retriable",
+      canRetry: true,
+      warnDuplicateSubmission: false,
+      message: getReadableErrorMessage(error),
+    };
+  }
+
+  // Unknown failure: be conservative and avoid offering a retry.
+  return {
+    category: "wait",
+    canRetry: false,
+    warnDuplicateSubmission: false,
+    message: RETRY_MESSAGES.wait,
+  };
+}
+
 // ── Internal Axios type guard ─────────────────────────────────
 
 /** Lightweight type guard that identifies Axios errors without importing axios. */

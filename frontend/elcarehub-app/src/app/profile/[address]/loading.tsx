@@ -1,7 +1,13 @@
 export default function ProfileDetailLoading() {
   return (
-    <div className="min-h-screen bg-gray-50 pt-24 pb-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto">
+    <div
+      className="min-h-screen bg-gray-50 pt-24 pb-12 px-4 sm:px-6 lg:px-8"
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      <span className="sr-only">Loading profile…</span>
+      <div className="max-w-7xl mx-auto" aria-hidden="true">
         <div className="flex items-center gap-6 mb-10">
           <div className="w-24 h-24 rounded-full bg-gray-200 animate-pulse" />
           <div className="space-y-3">

@@ -161,7 +161,12 @@ export function CheckoutModal({
         setSelectedToken(defaultToken);
 
         const feeBps = await getProtocolFee();
-        const p = calculateSettlementPreview(listing, feeBps, defaultToken?.symbol ?? "XLM");
+        const p = calculateSettlementPreview(
+          listing,
+          feeBps,
+          defaultToken?.symbol ?? "XLM",
+          defaultToken?.decimals ?? 7
+        );
         setPreview(p);
         setPreviewError(null);
       } catch (err) {
@@ -178,7 +183,7 @@ export function CheckoutModal({
       if (!preview) return;
       try {
         const feeBps = await getProtocolFee();
-        const p = calculateSettlementPreview(listing, feeBps, token.symbol);
+        const p = calculateSettlementPreview(listing, feeBps, token.symbol, token.decimals);
         setPreview(p);
       } catch {
         // non-fatal — keep old preview
@@ -205,7 +210,12 @@ export function CheckoutModal({
         if (freshListing) {
           try {
             const feeBps = await getProtocolFee();
-            const updated = calculateSettlementPreview(freshListing, feeBps, selectedToken.symbol);
+            const updated = calculateSettlementPreview(
+            freshListing,
+            feeBps,
+            selectedToken.symbol,
+            selectedToken.decimals
+          );
             setPreview(updated);
           } catch {
             // keep old preview visible alongside the conflict message
@@ -326,14 +336,14 @@ export function CheckoutModal({
 
         {/* Header */}
         <div className="flex items-center justify-between border-b border-gray-100 p-6">
-          <h2 id={titleId} className="font-display text-xl font-bold text-gray-900">
+          <h1 id={titleId} className="font-display text-xl font-bold text-gray-900">
             {step === "confirm" ? "Confirm Purchase" : "Checkout"}
-          </h2>
+          </h1>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close checkout"
-            className="rounded-full p-2 text-gray-700 hover:bg-gray-100 hover:text-gray-900 transition"
+            className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-gray-700 hover:bg-gray-100 hover:text-gray-900 transition"
           >
             <X size={20} aria-hidden="true" />
           </button>
@@ -358,7 +368,7 @@ export function CheckoutModal({
               <button
                 type="button"
                 onClick={() => { setConflictMessage(null); setStep("preview"); resetPreflight(); }}
-                className="rounded-full p-1 hover:bg-amber-100 transition"
+                className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full hover:bg-amber-100 transition"
                 aria-label="Dismiss"
               >
                 <X size={14} aria-hidden="true" />
@@ -400,7 +410,7 @@ export function CheckoutModal({
 
           {/* Token selection */}
           <div className="space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">Payment Token</h3>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-gray-500">Payment Token</h2>
             {loadingTokens ? (
               <div className="flex items-center gap-2 text-gray-400 text-sm">
                 <Loader2 className="animate-spin" size={16} aria-hidden="true" />
@@ -415,7 +425,7 @@ export function CheckoutModal({
                     key={token.address}
                     type="button"
                     onClick={() => handleTokenChange(token)}
-                    className={`flex items-center justify-between p-3 rounded-2xl border-2 transition-all ${
+                    className={`flex min-h-[44px] items-center justify-between p-3 rounded-2xl border-2 transition-all ${
                       selectedToken.address === token.address
                         ? "border-brand-500 bg-brand-50 text-brand-600"
                         : "border-gray-100 hover:border-gray-200 text-gray-600"
@@ -442,7 +452,7 @@ export function CheckoutModal({
           {/* Settlement preview */}
           {preview && !previewError && (
             <div className="space-y-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">Settlement Breakdown</h3>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-gray-500">Settlement Breakdown</h2>
               <div className="rounded-2xl bg-gray-50 p-4 space-y-2.5 text-sm">
 
                 {/* Item price */}
@@ -469,7 +479,7 @@ export function CheckoutModal({
                     <button
                       type="button"
                       onClick={() => setShowRecipients((v) => !v)}
-                      className="flex w-full justify-between items-center text-gray-600 hover:text-gray-800 transition"
+                      className="flex min-h-[44px] w-full justify-between items-center text-gray-600 hover:text-gray-800 transition"
                     >
                       <span className="flex items-center gap-1.5">
                         <Users size={13} aria-hidden="true" />
@@ -535,7 +545,7 @@ export function CheckoutModal({
               <button
                 type="button"
                 onClick={() => setShowTxDetails((v) => !v)}
-                className="flex w-full justify-between items-center text-xs font-bold uppercase tracking-wider text-gray-500 hover:text-gray-700 transition"
+                className="flex min-h-[44px] w-full justify-between items-center text-xs font-bold uppercase tracking-wider text-gray-500 hover:text-gray-700 transition"
                 data-testid="tx-details-toggle"
               >
                 <span>Transaction Details</span>
@@ -580,7 +590,7 @@ export function CheckoutModal({
 
           {/* Payment method */}
           <div className="space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">Payment Method</h3>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-gray-500">Payment Method</h2>
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-brand-500 bg-brand-50 p-4 text-brand-600">
                 <Wallet size={22} aria-hidden="true" />
@@ -617,7 +627,7 @@ export function CheckoutModal({
               data-testid="checkout-pay-button"
               onClick={handlePay}
               disabled={isButtonDisabled}
-              className="mt-1 flex w-full items-center justify-center gap-2 rounded-2xl bg-brand-500 py-5 font-bold text-white shadow-lg shadow-brand-500/20 hover:bg-brand-600 transition-all disabled:opacity-50"
+              className="mt-1 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-brand-500 py-5 font-bold text-white shadow-lg shadow-brand-500/20 hover:bg-brand-600 transition-all disabled:opacity-50"
             >
               {isBuying ? (
                 <>

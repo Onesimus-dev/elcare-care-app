@@ -170,33 +170,37 @@ export function useFilterUrlSync(): FilterUrlSync {
 
   const syncToUrl = useCallback(
     (filters: Filters, page: number) => {
-      const params = new URLSearchParams();
+      // Start from the current query string so unrelated params
+      // (e.g. ones not managed by Filters) survive chip removal.
+      const params = new URLSearchParams(searchParams.toString());
 
-      const search = (filters.search ?? "").trim();
-      const artist = (filters.artist ?? "").trim();
-      const status = normalizeStatus(filters.status ?? null);
-      const sort = normalizeSort(filters.sort ?? null);
-      let minPrice = normalizePrice(filters.minPrice ?? null);
-      let maxPrice = normalizePrice(filters.maxPrice ?? null);
+      // Managed params are always rewritten from the filter state,
+      // so removed filters are omitted rather than left behind.
+      if (filters.search) params.set("q", filters.search);
+      else params.delete("q");
 
-      // Deterministic conflict resolution: swap inverted price bounds.
-      if (minPrice !== "" && maxPrice !== "" && Number(minPrice) > Number(maxPrice)) {
-        [minPrice, maxPrice] = [maxPrice, minPrice];
+      if (filters.status !== "All") params.set("status", filters.status);
+      else params.delete("status");
+
+      params.delete("collection");
+      if (filters.collection && filters.collection.length > 0) {
+        filters.collection.forEach((c) => params.append("collection", c));
       }
 
-      const collections = normalizeCollections(filters.collection ?? []);
-      const normalizedPage = normalizePage(String(page));
+      if (filters.minPrice) params.set("minPrice", filters.minPrice);
+      else params.delete("minPrice");
 
-      if (search) params.set("q", search);
-      if (status !== "All") params.set("status", status);
-      if (collections.length > 0) {
-        collections.forEach((c) => params.append("collection", c));
-      }
-      if (minPrice) params.set("minPrice", minPrice);
-      if (maxPrice) params.set("maxPrice", maxPrice);
-      if (artist) params.set("artist", artist);
-      if (sort !== "newest") params.set("sort", sort);
-      if (normalizedPage > 1) params.set("page", String(normalizedPage));
+      if (filters.maxPrice) params.set("maxPrice", filters.maxPrice);
+      else params.delete("maxPrice");
+
+      if (filters.artist) params.set("artist", filters.artist);
+      else params.delete("artist");
+
+      if (filters.sort !== "newest") params.set("sort", filters.sort);
+      else params.delete("sort");
+
+      if (page > 1) params.set("page", String(page));
+      else params.delete("page");
 
       const qs = params.toString();
       const url = qs ? `${pathname}?${qs}` : pathname;
@@ -204,7 +208,7 @@ export function useFilterUrlSync(): FilterUrlSync {
       // Shallow replace — no server re-fetch, no scroll change
       router.replace(url, { scroll: false });
     },
-    [router, pathname],
+    [router, pathname, searchParams],
   );
 
   const syncQueryParam = useCallback(

@@ -48,21 +48,21 @@ export function WalletMenu({
       className={`flex flex-col gap-2 p-4 bg-midnight-900/50 backdrop-blur-md border border-white/10 rounded-2xl shadow-xl ${className}`}
     >
       {/* Address & Copy */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-3 sm:gap-4">
+        <div className="flex min-w-0 items-center gap-2">
           <div
-            className="p-2 rounded-lg bg-brand-500/20 text-brand-400"
+            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg bg-brand-500/20 text-brand-400"
             aria-hidden="true"
           >
             <Wallet size={16} aria-hidden="true" />
           </div>
-          <div>
+          <div className="min-w-0">
             <p className="text-[10px] uppercase tracking-widest text-white/40 font-bold">
               Wallet Address
             </p>
             {/* Visible truncated address + sr-only full address */}
             <p
-              className="text-sm font-mono text-white/90"
+              className="truncate text-sm font-mono text-white/90"
               aria-hidden="true"
             >
               {truncatedAddress}
@@ -76,7 +76,7 @@ export function WalletMenu({
           onClick={handleCopy}
           aria-label={copied ? "Address copied to clipboard" : "Copy wallet address to clipboard"}
           aria-pressed={copied}
-          className="p-2 rounded-lg bg-white/5 text-white/60 hover:bg-white/10 hover:text-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-1 focus-visible:ring-offset-midnight-900"
+          className="p-2 rounded-lg bg-white/5 text-white/60 hover:bg-white/10 hover:text-white transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-900"
         >
           {copied ? (
             <Check size={16} className="text-mint-400" aria-hidden="true" />
@@ -147,7 +147,7 @@ export function WalletMenu({
         type="button"
         onClick={onDisconnect}
         aria-label="Disconnect wallet and end session"
-        className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-terracotta-500/10 py-2.5 text-sm font-bold text-terracotta-400 hover:bg-terracotta-500/20 border border-terracotta-500/20 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-terracotta-400 focus-visible:ring-offset-1 focus-visible:ring-offset-midnight-900"
+        className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-terracotta-500/10 py-2.5 text-sm font-bold text-terracotta-400 hover:bg-terracotta-500/20 border border-terracotta-500/20 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-midnight-900"
       >
         <LogOut size={16} aria-hidden="true" />
         Disconnect Wallet

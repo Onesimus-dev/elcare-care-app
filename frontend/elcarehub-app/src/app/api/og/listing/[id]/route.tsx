@@ -131,12 +131,20 @@ export async function GET(
 
     const artist = listing?.artist || auction?.creator
     const price = listing ? stroopsToXlm(listing.price) : auction ? stroopsToXlm(auction.highest_bid || auction.reserve_price) : '0'
-    const status = listing?.status || auction?.status
+    const status = listing?.status || auction?.status || 'Unknown'
     const imageUrl = metadata?.image ? cidToGatewayUrl(metadata.image) : null
 
-    const title = metadata?.title || `Artwork #${id}`
-    const description = metadata?.description || 'Unique African digital artwork'
-    const category = metadata?.category || 'Digital Art'
+    // Metadata matrix fallbacks (shared by listing and auction routes):
+    // - title: metadata title -> "Artwork #<id>"
+    // - description: metadata description -> generic fallback
+    // - category: metadata category -> "Digital Art"
+    // - image: metadata image -> gradient placeholder (rendered below)
+    // - artist: listing artist / auction creator -> "Unknown Artist"
+    const title = metadata?.title?.trim() || `Artwork #${id}`
+    const description = metadata?.description?.trim() || 'Unique African digital artwork'
+    const category = metadata?.category?.trim() || 'Digital Art'
+    const artistLabel = artist ? `${artist.slice(0, 6)}…${artist.slice(-4)}` : 'Unknown Artist'
+=======
 
     return new ImageResponse(
       (
@@ -268,7 +276,7 @@ export async function GET(
                   fontFamily: 'monospace',
                 }}
               >
-                by {artist?.slice(0, 6)}…{artist?.slice(-4)}
+                by {artistLabel}
               </p>
 
               <p
@@ -413,7 +421,7 @@ export async function GET(
                 textAlign: 'center',
               }}
             >
-              Elcare-Hub - African Art on Stellar
+              Preview unavailable — Elcare-Hub · African Art on Stellar
             </p>
           </div>
         </div>

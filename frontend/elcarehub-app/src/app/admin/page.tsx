@@ -297,18 +297,206 @@ export default function AdminPage() {
     const [confirmConfig, setConfirmConfig] = useState<{
         isOpen: boolean;
         title: string;
+        affectedResource?: string;
         actionDescription: string;
         consequences: string[];
+        confirmText?: string;
+        cancelText?: string;
+        walletStatusNote?: string | null;
         onConfirm: () => void;
         variant: "danger" | "warning" | "info";
     }>({
         isOpen: false,
         title: "",
+        affectedResource: undefined,
         actionDescription: "",
         consequences: [],
+        confirmText: "Confirm Action",
+        cancelText: "Cancel",
+        walletStatusNote: null,
         onConfirm: () => { },
         variant: "danger"
     });
+
+    const handleRequestGlobalPause = () => {
+        const willUnpause = pauseState.globalPaused;
+        setConfirmConfig({
+            isOpen: true,
+            title: willUnpause ? "Unpause Marketplace Contract" : "Pause Marketplace Contract",
+            affectedResource: "Global Marketplace Contract (all state-mutating entry points)",
+            actionDescription: willUnpause
+                ? "Resume state-mutating operations across the marketplace contract."
+                : "Halt all state-mutating operations (listings, purchases, bids, offers) marketplace-wide.",
+            consequences: willUnpause
+                ? [
+                    "Once confirmed on the Stellar ledger, users will be able to create listings, buy artworks, bid, and submit offers again.",
+                    "Confirm that the underlying incident is resolved before signing.",
+                    "Closing the wallet prompt leaves the contract paused and keeps this confirmation open."
+                ]
+                : [
+                    "Once confirmed on the Stellar ledger, all marketplace writes are blocked until an admin unpauses the contract.",
+                    "Active buyers, sellers, and bidders will be unable to execute transactions during the pause.",
+                    "Closing the wallet prompt leaves the contract active and keeps this confirmation open."
+                ],
+            confirmText: willUnpause ? "Unpause Contract" : "Pause Contract",
+            cancelText: willUnpause ? "Keep Contract Paused" : "Keep Contract Active",
+            walletStatusNote: null,
+            variant: willUnpause ? "warning" : "danger",
+            onConfirm: async () => {
+                setConfirmConfig(prev => ({ ...prev, walletStatusNote: null }));
+                const ok = await toggleGlobalPause();
+                if (ok) {
+                    setConfirmConfig(prev => ({ ...prev, isOpen: false, walletStatusNote: null }));
+                } else {
+                    setConfirmConfig(prev => ({
+                        ...prev,
+                        walletStatusNote: "Wallet prompt was closed or the transaction did not confirm. Global pause state is unchanged on-chain."
+                    }));
+                }
+            }
+        });
+    };
+
+    const handleRequestFunctionPause = (fn: import("@/hooks/useAdmin").PausableFunction, currentlyPaused: boolean) => {
+        const willUnpause = currentlyPaused;
+        setConfirmConfig({
+            isOpen: true,
+            title: willUnpause ? `Unpause Function: ${fn}` : `Pause Function: ${fn}`,
+            affectedResource: `Marketplace contract entry-point: ${fn}`,
+            actionDescription: willUnpause
+                ? `Re-enable the ${fn} contract function marketplace-wide.`
+                : `Temporarily disable the ${fn} contract function across the marketplace.`,
+            consequences: willUnpause
+                ? [
+                    `Once confirmed on the Stellar ledger, calls to ${fn} will resume immediately.`,
+                    "Closing the wallet prompt leaves this function paused."
+                ]
+                : [
+                    `Once confirmed on the Stellar ledger, all calls to ${fn} will be rejected until unpaused.`,
+                    "Other marketplace entry-points remain unaffected.",
+                    "Closing the wallet prompt leaves this function active."
+                ],
+            confirmText: willUnpause ? `Unpause ${fn}` : `Pause ${fn}`,
+            cancelText: willUnpause ? "Keep Function Paused" : "Keep Function Active",
+            walletStatusNote: null,
+            variant: willUnpause ? "info" : "warning",
+            onConfirm: async () => {
+                setConfirmConfig(prev => ({ ...prev, walletStatusNote: null }));
+                const ok = await toggleFunctionPause(fn);
+                if (ok) {
+                    setConfirmConfig(prev => ({ ...prev, isOpen: false, walletStatusNote: null }));
+                } else {
+                    setConfirmConfig(prev => ({
+                        ...prev,
+                        walletStatusNote: `Wallet prompt was closed or the transaction did not confirm. ${fn} pause state is unchanged on-chain.`
+                    }));
+                }
+            }
+        });
+    };
+
+    const handleRequestCollectionPause = (row: { address: string; paused: boolean }) => {
+        const willUnpause = row.paused;
+        setConfirmConfig({
+            isOpen: true,
+            title: willUnpause ? "Unpause Collection" : "Pause Collection",
+            affectedResource: `Collection ${row.address}`,
+            actionDescription: willUnpause
+                ? `Resume marketplace activity for collection ${row.address}.`
+                : `Pause marketplace activity for collection ${row.address}.`,
+            consequences: willUnpause
+                ? [
+                    "Once confirmed on the Stellar ledger, listings, auctions, bids, and offers for this collection will resume.",
+                    "Closing the wallet prompt leaves the collection paused."
+                ]
+                : [
+                    "Once confirmed on the Stellar ledger, listings, auctions, bids, and offers for this collection are blocked.",
+                    "Other collections remain unaffected.",
+                    "Closing the wallet prompt leaves the collection active."
+                ],
+            confirmText: willUnpause ? "Unpause Collection" : "Pause Collection",
+            cancelText: willUnpause ? "Keep Collection Paused" : "Keep Collection Active",
+            walletStatusNote: null,
+            variant: willUnpause ? "info" : "danger",
+            onConfirm: async () => {
+                setConfirmConfig(prev => ({ ...prev, walletStatusNote: null }));
+                const ok = await toggleCollectionPause(row.address, row.paused);
+                if (ok) {
+                    setCollectionPauseRows(prev =>
+                        prev.map(r => r.address === row.address ? { ...r, paused: !r.paused } : r)
+                    );
+                    setConfirmConfig(prev => ({ ...prev, isOpen: false, walletStatusNote: null }));
+                } else {
+                    setConfirmConfig(prev => ({
+                        ...prev,
+                        walletStatusNote: "Wallet prompt was closed or the transaction did not confirm. Collection pause state is unchanged on-chain."
+                    }));
+                }
+            }
+        });
+    };
+
+    const handleRequestAcceptAdminTransfer = () => {
+        if (!pendingAdmin) return;
+        setConfirmConfig({
+            isOpen: true,
+            title: "Accept Admin Transfer",
+            affectedResource: `Marketplace Admin Role → ${pendingAdmin.candidate}`,
+            actionDescription: `Accept administrative control of the marketplace contract for wallet ${pendingAdmin.candidate}.`,
+            consequences: [
+                "Once confirmed on the Stellar ledger, the previous administrator permanently loses admin authority.",
+                "This transfer cannot be undone unless the new admin initiates a new two-step rotation.",
+                "Closing the wallet prompt leaves the transfer pending without changing admin rights."
+            ],
+            confirmText: "Accept Admin Transfer",
+            cancelText: "Do Not Accept Yet",
+            walletStatusNote: null,
+            variant: "danger",
+            onConfirm: async () => {
+                setConfirmConfig(prev => ({ ...prev, walletStatusNote: null }));
+                const ok = await acceptAdminTransfer();
+                if (ok) {
+                    setConfirmConfig(prev => ({ ...prev, isOpen: false, walletStatusNote: null }));
+                } else {
+                    setConfirmConfig(prev => ({
+                        ...prev,
+                        walletStatusNote: "Wallet prompt was closed or the transaction did not confirm. Admin authority has not changed on-chain."
+                    }));
+                }
+            }
+        });
+    };
+
+    const handleRequestCancelAdminTransfer = () => {
+        if (!pendingAdmin) return;
+        setConfirmConfig({
+            isOpen: true,
+            title: "Cancel Admin Transfer Proposal",
+            affectedResource: `Pending Admin Candidate: ${pendingAdmin.candidate}`,
+            actionDescription: `Cancel the pending admin transfer proposal to ${pendingAdmin.candidate}.`,
+            consequences: [
+                "Once confirmed on the Stellar ledger, the candidate wallet will no longer be able to accept admin control.",
+                "Your current wallet remains the marketplace administrator.",
+                "Closing the wallet prompt keeps the proposal pending on-chain."
+            ],
+            confirmText: "Cancel Proposal",
+            cancelText: "Keep Pending Proposal",
+            walletStatusNote: null,
+            variant: "warning",
+            onConfirm: async () => {
+                setConfirmConfig(prev => ({ ...prev, walletStatusNote: null }));
+                const ok = await cancelAdminTransfer();
+                if (ok) {
+                    setConfirmConfig(prev => ({ ...prev, isOpen: false, walletStatusNote: null }));
+                } else {
+                    setConfirmConfig(prev => ({
+                        ...prev,
+                        walletStatusNote: "Wallet prompt was closed or the transaction did not confirm. The proposal remains pending on-chain."
+                    }));
+                }
+            }
+        });
+    };
 
     const handleSearchArtist = async () => {
         if (!artistSearch) return;
@@ -324,25 +512,43 @@ export default function AdminPage() {
     const handleToggleArtistStatus = async () => {
         if (!searchResult) return;
 
-        const action = searchResult.isRevoked ? "reinstate" : "revoke";
         const artistIdentifier = `${searchResult.address.slice(0, 8)}...${searchResult.address.slice(-6)}`;
-        
+
         setConfirmConfig({
             isOpen: true,
             title: searchResult.isRevoked ? "Reinstate Artist" : "Revoke Artist",
+            affectedResource: `Artist ${searchResult.address}`,
             actionDescription: `${searchResult.isRevoked ? "Restoring" : "Removing"} permissions for artist ${artistIdentifier}.`,
-            consequences: searchResult.isRevoked 
-                ? ["Artist will be able to create new listings and auctions again.", "Their existing profile will be visible to all users."]
-                : ["Artist will no longer be able to create new listings or auctions.", "This action will be recorded on the blockchain.", "Existing listings may need to be manually managed."],
+            consequences: searchResult.isRevoked
+                ? [
+                    "Once confirmed on the Stellar ledger, this artist will be able to create new listings and auctions again.",
+                    "Their existing profile will be visible to all users.",
+                    "Closing the wallet prompt leaves the artist revoked on-chain."
+                ]
+                : [
+                    "Once confirmed on the Stellar ledger, this artist will be blocked from creating new listings or auctions.",
+                    "Revocation is recorded permanently in on-chain event history until an admin explicitly reinstates the artist.",
+                    "Existing listings may need to be manually managed.",
+                    "Closing the wallet prompt leaves the artist active on-chain."
+                ],
+            confirmText: searchResult.isRevoked ? "Reinstate Artist" : "Revoke Artist",
+            cancelText: searchResult.isRevoked ? "Keep Artist Revoked" : "Keep Artist Active",
+            walletStatusNote: null,
             variant: searchResult.isRevoked ? "info" : "danger",
             onConfirm: async () => {
+                setConfirmConfig(prev => ({ ...prev, walletStatusNote: null }));
                 const success = searchResult.isRevoked
                     ? await reinstate(searchResult.address)
                     : await revoke(searchResult.address);
 
                 if (success) {
                     setSearchResult({ ...searchResult, isRevoked: !searchResult.isRevoked });
-                    setConfirmConfig(prev => ({ ...prev, isOpen: false }));
+                    setConfirmConfig(prev => ({ ...prev, isOpen: false, walletStatusNote: null }));
+                } else {
+                    setConfirmConfig(prev => ({
+                        ...prev,
+                        walletStatusNote: "Wallet prompt was closed or the transaction did not confirm. Artist permissions are unchanged on-chain."
+                    }));
                 }
             }
         });
@@ -354,18 +560,28 @@ export default function AdminPage() {
         setConfirmConfig({
             isOpen: true,
             title: "Whitelist Token",
+            affectedResource: `Token Contract ${newTokenAddress}`,
             actionDescription: `Adding token ${newTokenAddress} to the whitelisted payment options.`,
             consequences: [
-                "Users will be able to list and buy NFTs using this token.",
+                "Once confirmed on the Stellar ledger, users will be able to list and buy NFTs using this token.",
                 "The marketplace contract will interact with this token contract.",
                 "Ensure the token address is correct and the token is trusted."
             ],
+            confirmText: "Whitelist Token",
+            cancelText: "Cancel",
+            walletStatusNote: null,
             variant: "info",
             onConfirm: async () => {
+                setConfirmConfig(prev => ({ ...prev, walletStatusNote: null }));
                 const success = await whitelist(newTokenAddress);
                 if (success) {
                     setNewTokenAddress("");
-                    setConfirmConfig(prev => ({ ...prev, isOpen: false }));
+                    setConfirmConfig(prev => ({ ...prev, isOpen: false, walletStatusNote: null }));
+                } else {
+                    setConfirmConfig(prev => ({
+                        ...prev,
+                        walletStatusNote: "Wallet prompt was closed or the transaction did not confirm. Token whitelist is unchanged on-chain."
+                    }));
                 }
             }
         });
@@ -383,17 +599,27 @@ export default function AdminPage() {
         setConfirmConfig({
             isOpen: true,
             title: "Remove Token from Whitelist",
+            affectedResource: `Token Contract ${addr}`,
             actionDescription: `Removing token ${addr} from whitelisted payment options.`,
             consequences: [
-                "Users will no longer be able to create new listings using this token.",
+                "Once confirmed on the Stellar ledger, users will no longer be able to create new listings using this token.",
                 "Existing listings using this token may become un-purchasable.",
-                "This action is immediate and affects all users."
+                "Closing the wallet prompt keeps this token whitelisted on-chain."
             ],
+            confirmText: "Remove Token",
+            cancelText: "Keep Token Whitelisted",
+            walletStatusNote: null,
             variant: "danger",
             onConfirm: async () => {
+                setConfirmConfig(prev => ({ ...prev, walletStatusNote: null }));
                 const success = await unwhitelist(addr);
                 if (success) {
-                    setConfirmConfig(prev => ({ ...prev, isOpen: false }));
+                    setConfirmConfig(prev => ({ ...prev, isOpen: false, walletStatusNote: null }));
+                } else {
+                    setConfirmConfig(prev => ({
+                        ...prev,
+                        walletStatusNote: "Wallet prompt was closed or the transaction did not confirm. Token remains whitelisted on-chain."
+                    }));
                 }
             }
         });
@@ -442,12 +668,27 @@ export default function AdminPage() {
                 <button
                     type="button"
                     disabled={isRotating || expired}
-                    onClick={async () => { await acceptAdminTransfer(); }}
+                    onClick={handleRequestAcceptAdminTransfer}
                     className="mt-8 flex items-center gap-2 rounded-2xl bg-brand-600 px-8 py-4 text-lg font-bold text-white shadow-lg shadow-brand-200 transition-all hover:bg-brand-700 active:scale-95 disabled:opacity-50"
                 >
                     {isRotating ? <Loader2 className="h-6 w-6 animate-spin" /> : <CheckCircle2 className="h-6 w-6" />}
                     Accept Admin Transfer
                 </button>
+
+                <AdminConfirmationModal
+                    isOpen={confirmConfig.isOpen}
+                    onClose={() => setConfirmConfig(prev => ({ ...prev, isOpen: false, walletStatusNote: null }))}
+                    onConfirm={confirmConfig.onConfirm}
+                    title={confirmConfig.title}
+                    affectedResource={confirmConfig.affectedResource}
+                    actionDescription={confirmConfig.actionDescription}
+                    consequences={confirmConfig.consequences}
+                    confirmText={confirmConfig.confirmText}
+                    cancelText={confirmConfig.cancelText}
+                    confirmVariant={confirmConfig.variant}
+                    walletStatusNote={confirmConfig.walletStatusNote}
+                    isProcessing={isRotating}
+                />
             </div>
         );
     }
@@ -1125,7 +1366,7 @@ export default function AdminPage() {
                                     <button
                                         type="button"
                                         disabled={isPauseProcessing}
-                                        onClick={toggleGlobalPause}
+                                        onClick={handleRequestGlobalPause}
                                         aria-label={pauseState.globalPaused ? "Unpause contract" : "Pause contract"}
                                         className={`flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-bold transition-all disabled:opacity-50 ${
                                             pauseState.globalPaused
@@ -1173,7 +1414,7 @@ export default function AdminPage() {
                                                     type="checkbox"
                                                     checked={paused}
                                                     disabled={isPauseProcessing}
-                                                    onChange={() => toggleFunctionPause(fn as import("@/hooks/useAdmin").PausableFunction)}
+                                                    onChange={() => handleRequestFunctionPause(fn as import("@/hooks/useAdmin").PausableFunction, paused)}
                                                     className="h-4 w-4 rounded accent-red-500"
                                                     aria-label={`Toggle pause for ${fn}`}
                                                 />
@@ -1228,12 +1469,7 @@ export default function AdminPage() {
                                                             <button
                                                                 type="button"
                                                                 disabled={isPauseProcessing}
-                                                                onClick={async () => {
-                                                                    await toggleCollectionPause(row.address, row.paused);
-                                                                    setCollectionPauseRows(prev =>
-                                                                        prev.map(r => r.address === row.address ? { ...r, paused: !r.paused } : r)
-                                                                    );
-                                                                }}
+                                                                onClick={() => handleRequestCollectionPause(row)}
                                                                 className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all disabled:opacity-50 ${
                                                                     row.paused
                                                                         ? "bg-green-50 text-green-700 hover:bg-green-100"
@@ -1294,7 +1530,7 @@ export default function AdminPage() {
                                     <button
                                         type="button"
                                         disabled={isRotating}
-                                        onClick={async () => { await cancelAdminTransfer(); }}
+                                        onClick={handleRequestCancelAdminTransfer}
                                         className="flex items-center gap-2 rounded-full bg-red-50 px-6 py-2.5 text-sm font-bold text-red-700 transition-all hover:bg-red-100 disabled:opacity-50 border border-red-100"
                                     >
                                         {isRotating ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
@@ -1305,7 +1541,7 @@ export default function AdminPage() {
                                         <button
                                             type="button"
                                             disabled={isRotating || secondsRemaining <= 0}
-                                            onClick={async () => { await acceptAdminTransfer(); }}
+                                            onClick={handleRequestAcceptAdminTransfer}
                                             className="flex items-center gap-2 rounded-full bg-brand-600 px-6 py-2.5 text-sm font-bold text-white transition-all hover:bg-brand-700 disabled:opacity-50 shadow-md shadow-brand-200"
                                         >
                                             {isRotating ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
@@ -1724,13 +1960,17 @@ export default function AdminPage() {
 
             <AdminConfirmationModal
                 isOpen={confirmConfig.isOpen}
-                onClose={() => setConfirmConfig(prev => ({ ...prev, isOpen: false }))}
+                onClose={() => setConfirmConfig(prev => ({ ...prev, isOpen: false, walletStatusNote: null }))}
                 onConfirm={confirmConfig.onConfirm}
                 title={confirmConfig.title}
+                affectedResource={confirmConfig.affectedResource}
                 actionDescription={confirmConfig.actionDescription}
                 consequences={confirmConfig.consequences}
-                variant={confirmConfig.variant}
-                isProcessing={isModerating || isManagingTokens || isFeeProcessing}
+                confirmText={confirmConfig.confirmText}
+                cancelText={confirmConfig.cancelText}
+                confirmVariant={confirmConfig.variant}
+                walletStatusNote={confirmConfig.walletStatusNote}
+                isProcessing={isModerating || isManagingTokens || isFeeProcessing || isPauseProcessing || isRotating}
             />
 
             <AdminTransferWizard
@@ -1865,7 +2105,12 @@ function AdminTransferWizard({
                         <div className="rounded-xl bg-red-100 p-2.5">
                             <KeyRound className="h-6 w-6 text-red-600" />
                         </div>
-                        <h3 className="font-display text-2xl font-bold text-midnight-950">Transfer Admin</h3>
+                        <div>
+                            <span className="mb-1 inline-block rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-700">
+                                Irreversible 2-step on-chain transfer
+                            </span>
+                            <h3 className="font-display text-2xl font-bold text-midnight-950">Transfer Admin</h3>
+                        </div>
                     </div>
                     <button
                         type="button"
@@ -1970,21 +2215,24 @@ function AdminTransferWizard({
                 {step === 3 && (
                     <div>
                         <p className="text-gray-600">
-                            You are about to propose <span className="font-semibold text-midnight-900">a new marketplace administrator</span>.
-                            This submits an on-chain transaction from your wallet.
+                            Action: <span className="font-semibold text-midnight-900">Propose Marketplace Admin Transfer</span>.
+                            This submits an on-chain proposal transaction from your wallet; admin authority only changes after Stellar ledger receipt and acceptance by the candidate.
                         </p>
                         <div className="mt-4 rounded-xl bg-gray-50 p-4">
-                            <span className="text-xs font-bold uppercase tracking-wider text-gray-400">Proposing</span>
+                            <span className="text-xs font-bold uppercase tracking-wider text-gray-400">Affected Resource — Proposed New Admin</span>
                             <code className="mt-1 block break-all font-mono text-sm text-midnight-900">{trimmed}</code>
                         </div>
-                        <div className="mt-8 flex justify-between">
+                        <p className="mt-3 text-xs text-gray-500">
+                            Closing the wallet prompt leaves this confirmation step open without modifying on-chain admin rights.
+                        </p>
+                        <div className="mt-8 flex justify-between gap-3">
                             <button
                                 type="button"
                                 disabled={isProcessing}
-                                onClick={() => setStep(2)}
-                                className="rounded-full px-6 py-2.5 text-sm font-bold text-gray-500 transition-all hover:bg-gray-100 disabled:opacity-40"
+                                onClick={onClose}
+                                className="rounded-full px-5 py-2.5 text-sm font-bold text-gray-500 transition-all hover:bg-gray-100 disabled:opacity-40"
                             >
-                                Back
+                                Keep Current Admin
                             </button>
                             <button
                                 type="button"

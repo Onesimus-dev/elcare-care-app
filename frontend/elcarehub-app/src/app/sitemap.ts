@@ -38,63 +38,81 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
   ]
 
+  const indexerUrl = process.env.NEXT_PUBLIC_INDEXER_URL || 'http://localhost:4000'
+
   // Fetch active listings from indexer
   let listings: any[] = []
   try {
-    const response = await fetch(`${process.env.NEXT_PUBLIC_INDEXER_URL || 'http://localhost:4000'}/listings`, {
+    const response = await fetch(`${indexerUrl}/listings`, {
       next: { revalidate: 3600 } // Revalidate every hour
     })
     if (response.ok) {
-      listings = await response.json()
+      const data = await response.json()
+      // Indexer may return either a bare array or a paginated envelope
+      listings = Array.isArray(data) ? data : Array.isArray(data?.listings) ? data.listings : []
     }
   } catch (error) {
     console.error('Failed to fetch listings for sitemap:', error)
   }
 
   // Add listing pages
-  const listingPages = listings.map((listing: any) => ({
-    url: `${baseUrl}/listings/${listing.listingId}`,
-    lastModified: new Date(listing.updatedAtLedger * 1000), // Convert ledger sequence to approximate timestamp
-    changeFrequency: 'weekly' as const,
-    priority: 0.7,
-  }))
+  const listingPages = listings
+    .filter((listing: any) => listing && listing.listingId)
+    .map((listing: any) => ({
+      url: `${baseUrl}/listings/${listing.listingId}`,
+      lastModified: listing.updatedAtLedger
+        ? new Date(listing.updatedAtLedger * 1000) // Convert ledger sequence to approximate timestamp
+        : new Date(),
+      changeFrequency: 'weekly' as const,
+      priority: 0.7,
+    }))
 
   // Fetch collections from indexer
   let collections: any[] = []
   try {
-    const response = await fetch(`${process.env.NEXT_PUBLIC_INDEXER_URL || 'http://localhost:4000'}/collections`, {
+    const response = await fetch(`${indexerUrl}/collections`, {
       next: { revalidate: 3600 }
     })
     if (response.ok) {
-      collections = await response.json()
+      const data = await response.json()
+      // Indexer may return either a bare array or a paginated envelope
+      collections = Array.isArray(data) ? data : Array.isArray(data?.collections) ? data.collections : []
     }
   } catch (error) {
     console.error('Failed to fetch collections for sitemap:', error)
   }
 
   // Add collection pages
-  const collectionPages = collections.map((collection: any) => ({
-    url: `${baseUrl}/launchpad/collections/${collection.contractAddress}`,
-    lastModified: new Date(collection.createdAt),
-    changeFrequency: 'weekly' as const,
-    priority: 0.6,
-  }))
+  const collectionPages = collections
+    .filter((collection: any) => collection && collection.contractAddress)
+    .map((collection: any) => ({
+      url: `${baseUrl}/launchpad/collections/${collection.contractAddress}`,
+      lastModified: collection.createdAt ? new Date(collection.createdAt) : new Date(),
+      changeFrequency: 'weekly' as const,
+      priority: 0.6,
+    }))
 
   // Derive unique artist addresses from active listings for profile pages (#213)
   const artistAddresses: string[] = Array.from(
     new Set(
       listings
         .map((l: any) => l.artist as string | undefined)
-        .filter((a): a is string => typeof a === 'string' && a.length > 0)
+        .filter((a): a is string => isValidId(a))
     )
   )
 
   const profilePages = artistAddresses.map((address) => ({
-    url: `${baseUrl}/profile/${address}`,
+    url: `${baseUrl}/profile/${encodeURIComponent(address)}`,
     lastModified: new Date(),
     changeFrequency: 'weekly' as const,
     priority: 0.8,
   }))
+
+  // NOTE: This route is covered by the post-deploy smoke route matrix
+  // (docs/smoke-route-matrix.md). Expected: HTTP 200, Content-Type
+  // application/xml, and <urlset>/<url><loc> entries rooted at config.baseUrl
+  // including static pages plus listing, collection, and profile URLs derived
+  // from indexer data. No authentication required.
 
   return [...staticPages, ...listingPages, ...collectionPages, ...profilePages]
 }

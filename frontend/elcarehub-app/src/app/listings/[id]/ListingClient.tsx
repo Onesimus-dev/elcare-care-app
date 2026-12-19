@@ -7,12 +7,12 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
-    stroopsToXlm,
     Listing,
     Auction,
     getListing,
     getAuction,
 } from "@/lib/contract";
+import { baseToDecimalString, formatDecimalString, formatTokenAmount } from "@/lib/amount";
 import { fetchMetadata, ArtworkMetadata } from "@/lib/ipfs";
 import { ArtworkImage } from "@/components/ArtworkImage";
 import { useWalletContext } from "@/context/WalletContext";
@@ -397,16 +397,32 @@ export default function ListingDetailPage({ id }: ListingClientProps) {
     const isActive = status === "Active";
     const isExpired = status === "Cancelled" && !!listing?.expires_at && listing.expires_at < Date.now() / 1000;
 
-    const priceDisplay = listing
-        ? stroopsToXlm(listing.price)
-        : auction
-        ? stroopsToXlm(auction.highest_bid || auction.reserve_price)
-        : "0";
-
-    // Get token symbol from token address
+    // Get token metadata from token address
     const tokenAddress = listing?.token || auction?.token;
     const tokenConfig = tokenAddress ? getTokenConfigByAddress(tokenAddress) : DEFAULT_TOKEN;
-    const tokenSymbol = tokenConfig?.symbol || "XLM";
+    const tokenSymbol =
+        tokenConfig?.symbol || (listing?.currency || (tokenAddress ? "UNKNOWN" : DEFAULT_TOKEN.symbol));
+    const tokenDecimals = tokenConfig?.decimals ?? 7;
+
+    const activePriceBase = listing
+        ? listing.price
+        : auction
+        ? auction.highest_bid || auction.reserve_price
+        : 0n;
+
+    const priceDisplay = formatTokenAmount(activePriceBase, tokenConfig, {
+        showSymbol: false,
+        fallbackSymbol: tokenSymbol,
+        fallbackDecimals: tokenDecimals,
+    });
+    const rawPriceDecimal = baseToDecimalString(activePriceBase, tokenDecimals);
+    const approxUsdNum = Number(rawPriceDecimal) * 0.12;
+    const approxUsdDisplay =
+        activePriceBase === 0n
+            ? "0"
+            : Number.isFinite(approxUsdNum)
+            ? formatDecimalString(approxUsdNum.toFixed(8), { maxFractionDigits: 2 })
+            : "0";
 
     const royaltyPercent = "0.0";
 
@@ -690,7 +706,7 @@ export default function ListingDetailPage({ id }: ListingClientProps) {
                                             </div>
                                             {tokenSymbol === "XLM" && (
                                                 <p className="text-xs text-white/30 mt-1 font-mono">
-                                                    ≈ {(Number(priceDisplay) * 0.12).toFixed(2)} USD
+                                                    ≈ {approxUsdDisplay} USD
                                                 </p>
                                             )}
                                         </div>

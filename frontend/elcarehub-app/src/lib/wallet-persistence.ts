@@ -38,6 +38,23 @@
 //
 //   3. Device theft: Disk is encrypted on modern OS. Acceptable user responsibility.
 //
+// WALLET BINDING, LOGOUT & CROSS-TAB BEHAVIOR:
+//   - Persisted wallet state is bound to the single walletAddress stored in the
+//     schema. It is never shared across wallets: switching wallets must call
+//     clearWalletState() (or clearPendingActionState() + saveWalletState())
+//     before persisting the new address.
+//   - On logout/disconnect, call clearWalletState(). This removes the schema key
+//     from BOTH localStorage and sessionStorage plus any pending action state,
+//     so no watchlist or notification state may be inferred to belong to a
+//     wallet that is no longer connected.
+//   - Watchlist and notification stores are local-only and are NOT keyed by
+//     walletAddress; they must be treated as device-scoped, not wallet-scoped.
+//     Consumers must not attribute them to a disconnected wallet.
+//   - Cross-tab sync: localStorage writes are visible to other tabs via the
+//     `storage` event; sessionStorage is per-tab. Clearing on logout/disconnect
+//     removes the persisted key so other tabs observe the removal and drop any
+//     wallet-bound UI state.
+//
 // ─────────────────────────────────────────────────────────────
 
 import { isValidStellarAddress } from "./validation";
@@ -374,6 +391,7 @@ export function loadWalletState(): LoadedWalletState | null {
   // Validate wallet address format
   if (!isValidStellarAddress(schema.walletAddress)) {
     devLog('Invalid wallet address format, rejecting state', { walletAddress: schema.walletAddress });
+    safeRemove(SCHEMA_KEY, storage);
     return null;
   }
 
@@ -433,7 +451,22 @@ export function clearWalletState(): void {
   safeRemove(SCHEMA_KEY, localStorage);
   safeRemove(SCHEMA_KEY, sessionStorage);
 
+  // Also clear legacy keys so a stale provider/expiry cannot resurrect a
+  // disconnected wallet on the next load.
+  safeRemove('elcare.wallet.provider', localStorage);
+  safeRemove('elcare.wallet.expiry', localStorage);
+
   clearPendingActionState();
+}
+
+/**
+ * Clear wallet-bound state when the connected wallet changes.
+ * Call this BEFORE persisting the new wallet so no state from the previous
+ * wallet (pending actions, legacy keys, persisted schema) carries over.
+ */
+export function clearWalletStateForSwitch(): void {
+  clearWalletState();
+  devLog('Wallet-bound state cleared for wallet switch');
 }
 
 // ── Backwards Compatibility ──────────────────────────────────
@@ -493,12 +526,6 @@ export function loadWalletProvider(): WalletConnectorId | null {
  * Deprecated: use clearWalletState() instead.
  */
 export function clearWalletProvider(): void {
-  // Clear both old and new keys
+  // Clear both old and new keys (clearWalletState already removes legacy keys)
   clearWalletState();
-  try {
-    localStorage.removeItem('elcare.wallet.provider');
-    localStorage.removeItem('elcare.wallet.expiry');
-  } catch {
-    // Ignore
-  }
 }

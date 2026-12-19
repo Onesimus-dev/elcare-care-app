@@ -126,7 +126,7 @@ function WalletRow({
           <p className="text-[11px] text-gray-400 mt-0.5 leading-tight">{installHint}</p>
         </div>
         <a href={installHref} target="_blank" rel="noopener noreferrer"
-          className="shrink-0 flex items-center gap-1 text-xs font-bold text-brand-500 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-1 rounded"
+          className="shrink-0 inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded px-2 text-xs font-bold text-brand-500 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-1"
           aria-label={`Install ${name} wallet extension (opens in new tab)`}>
           Install <ExternalLink size={12} aria-hidden="true" />
         </a>
@@ -135,7 +135,7 @@ function WalletRow({
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <button
         type="button"
         onClick={onConnect}
@@ -150,7 +150,7 @@ function WalletRow({
         }
         aria-busy={isConnecting || undefined}
         aria-describedby={error ? errorPanelId : undefined}
-        className={`group relative flex w-full items-center gap-4 rounded-2xl border-2 p-4 text-left transition-all duration-300 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2
+        className={`group relative flex min-h-[44px] w-full items-center gap-4 rounded-2xl border-2 p-4 text-left transition-all duration-300 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2
           ${error ? "border-red-200 bg-red-50/20" : `border-gray-100 ${border}`}`}
       >
         <div className={`flex h-12 w-12 items-center justify-center rounded-xl flex-shrink-0 transition-colors ${iconBg} ${iconHov}`}
@@ -387,27 +387,24 @@ export function ConnectWalletModal({ isOpen, onClose }: ConnectWalletModalProps)
           <div className="tribal-strip h-2 flex-shrink-0" aria-hidden="true" />
 
           {/* Header */}
-          <div className="flex flex-shrink-0 items-center justify-between p-4 pb-0 sm:p-6 sm:pb-0">
-            <h2
+          <div className="flex items-center justify-between p-6 pb-0">
+            <h1
               id={titleId}
               className="font-display text-xl font-bold text-midnight-900 sm:text-2xl"
             >
               Connect <span className="text-brand-500">Wallet</span>
-            </h2>
+            </h1>
             <button
               type="button"
               onClick={handleClose}
               aria-label="Close wallet connection dialog"
-              className="rounded-full p-2 text-gray-700 hover:bg-gray-100 hover:text-midnight-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-1"
+              className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-gray-700 hover:bg-gray-100 hover:text-midnight-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-1"
             >
               <X size={20} aria-hidden="true" />
             </button>
           </div>
 
-          <div
-            data-testid="connect-wallet-modal-scroll"
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pt-3 space-y-3 sm:p-6 sm:pt-4"
-          >
+          <div className="p-6 pt-4 max-h-[82vh] overflow-y-auto space-y-4">
 
             {/* Connected state */}
             {isConnected ? (
@@ -419,9 +416,9 @@ export function ConnectWalletModal({ isOpen, onClose }: ConnectWalletModalProps)
                 <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-mint-100 text-mint-600">
                   <CheckCircle2 size={32} aria-hidden="true" />
                 </div>
-                <h3 className="font-display font-bold text-midnight-900 text-xl">
+                <h2 className="font-display font-bold text-midnight-900 text-xl">
                   Connected!
-                </h3>
+                </h2>
                 <p className="mt-2 text-sm text-mint-800">
                   Your wallet is connected to ELCARE-HUB.
                 </p>
@@ -489,7 +486,7 @@ export function ConnectWalletModal({ isOpen, onClose }: ConnectWalletModalProps)
                 />
 
                 {/* Magic */}
-                <div className="space-y-2">
+                <div className="space-y-3">
                   <button
                     type="button"
                     onClick={handleMagic}
@@ -497,7 +494,7 @@ export function ConnectWalletModal({ isOpen, onClose }: ConnectWalletModalProps)
                     data-testid="wallet-option-magic"
                     aria-label="Connect with Magic Wallet using email or passkey"
                     aria-busy={magic.isConnecting || undefined}
-                    className="group relative flex w-full items-center gap-4 rounded-2xl border-2 border-gray-100 p-4 text-left hover:border-purple-300 hover:bg-purple-50/30 transition-all duration-300 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 focus-visible:ring-offset-2"
+                    className="group relative flex min-h-[44px] w-full items-center gap-4 rounded-2xl border-2 border-gray-100 p-4 text-left hover:border-purple-300 hover:bg-purple-50/30 transition-all duration-300 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 focus-visible:ring-offset-2"
                   >
                     <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-purple-100 text-purple-600 group-hover:bg-purple-500 group-hover:text-white transition-colors flex-shrink-0"
                       aria-hidden="true">

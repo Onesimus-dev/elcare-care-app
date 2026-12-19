@@ -179,6 +179,7 @@ export function FilterSidebar({ filters, dispatch, isOpen, setIsOpen, recentArti
         <div
           className="fixed inset-0 z-40 bg-black/50 lg:hidden"
           onClick={() => setIsOpen(false)}
+          aria-hidden="true"
         />
       )}
 
@@ -194,113 +195,117 @@ export function FilterSidebar({ filters, dispatch, isOpen, setIsOpen, recentArti
           <div className="flex items-center justify-between border-b px-6 py-4">
             <h2 className="text-lg font-semibold text-gray-900">Filters</h2>
             <button
+              type="button"
               onClick={() => setIsOpen(false)}
               aria-label="Close filters"
-              className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] lg:hidden"
+              className="rounded-lg p-2 text-gray-400 hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2 lg:hidden"
             >
-              <X size={20} />
+              <X size={20} aria-hidden="true" />
             </button>
           </div>
 
           <div className="flex-1 space-y-8 p-6">
             {/* Status Filter */}
-            <div className="space-y-4">
-              <h3 className="text-sm font-medium text-gray-900">Status</h3>
+            <fieldset className="space-y-4">
+              <legend className="text-sm font-medium text-gray-900">Status</legend>
               <div className="space-y-2">
                 {statuses.map((status) => (
-                  <label key={status} className="flex items-center gap-3 cursor-pointer">
+                  <label
+                    key={status}
+                    className="touch-target flex min-h-[44px] cursor-pointer items-center gap-3 py-2"
+                  >
                     <input
                       type="radio"
                       name="status"
                       value={status}
                       checked={filters.status === status}
                       onChange={() => dispatch({ type: "SET_STATUS", payload: status })}
-                      className="h-4 w-4 border-gray-300 text-brand-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)]"
+                      className="h-4 w-4 border-gray-300 text-brand-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2"
                     />
                     <span className="text-sm text-gray-700">{status}</span>
                   </label>
                 ))}
               </div>
-            </div>
+            </fieldset>
 
             {/* Price Range */}
-            <div className="space-y-4">
-              <h3 className="text-sm font-medium text-gray-900">Price Range (XLM)</h3>
+            <fieldset className="space-y-4">
+              <legend className="text-sm font-medium text-gray-900">Price Range (XLM)</legend>
               <div className="flex items-center gap-2">
                 <input
                   type="number"
                   placeholder="Min"
                   value={filters.minPrice}
                   onChange={(e) => dispatch({ type: "SET_MIN_PRICE", payload: e.target.value })}
-                  aria-label="Minimum price"
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)]"
+                  aria-label="Minimum price in XLM"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2"
                 />
-                <span className="text-gray-500">-</span>
+                <span className="text-gray-500" aria-hidden="true">-</span>
                 <input
                   type="number"
                   placeholder="Max"
                   value={filters.maxPrice}
                   onChange={(e) => dispatch({ type: "SET_MAX_PRICE", payload: e.target.value })}
-                  aria-label="Maximum price"
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)]"
+                  aria-label="Maximum price in XLM"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2"
                 />
               </div>
-            </div>
+            </fieldset>
 
             {/* Collection Filter */}
-            <div className="space-y-4">
-              <h3 className="text-sm font-medium text-gray-900">Collections</h3>
+            <fieldset className="space-y-4">
+              <legend className="text-sm font-medium text-gray-900">Collections</legend>
               <div className="space-y-2 max-h-48 overflow-y-auto">
                 {collections.length > 0 ? (
-                  collections.map((coll) => (
-                    <label key={coll.contractAddress} className="flex items-center gap-3 cursor-pointer">
-                      <div
-                        role="checkbox"
-                        tabIndex={0}
-                        aria-checked={filters.collection.includes(coll.contractAddress)}
-                        aria-label={coll.name || "Unnamed"}
-                        className={`flex h-4 w-4 items-center justify-center rounded border focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] ${
-                          filters.collection.includes(coll.contractAddress)
-                            ? "border-brand-500 bg-brand-500 text-white"
-                            : "border-gray-300 bg-white"
-                        }`}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          dispatch({ type: "TOGGLE_COLLECTION", payload: coll.contractAddress });
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            dispatch({ type: "TOGGLE_COLLECTION", payload: coll.contractAddress });
+                  collections.map((coll) => {
+                    const isSelected = filters.collection.includes(coll.contractAddress);
+                    const collName = coll.name || "Unnamed";
+                    return (
+                      <label key={coll.contractAddress} className="flex items-center gap-3 cursor-pointer">
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={isSelected}
+                          aria-label={`Filter by collection ${collName}`}
+                          className={`flex h-4 w-4 items-center justify-center rounded border focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2 ${
+                            isSelected
+                              ? "border-brand-500 bg-brand-500 text-white"
+                              : "border-gray-300 bg-white"
+                          }`}
+                          onClick={() =>
+                            dispatch({ type: "TOGGLE_COLLECTION", payload: coll.contractAddress })
                           }
-                        }}
-                      >
-                        {filters.collection.includes(coll.contractAddress) && <Check size={12} />}
-                      </div>
-                      <span className="text-sm text-gray-700">{coll.name || "Unnamed"}</span>
-                      {/* NFT Count badge mock since indexer doesn't explicitly type it */}
-                      <span className="ml-auto rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">
-                        {(coll as any).nftCount || 0}
-                      </span>
-                    </label>
-                  ))
+                        >
+                          {isSelected && <Check size={12} aria-hidden="true" />}
+                        </button>
+                        <span className="text-sm text-gray-700">{collName}</span>
+                        {/* NFT Count badge mock since indexer doesn't explicitly type it */}
+                        <span className="ml-auto rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">
+                          {(coll as any).nftCount || 0}
+                        </span>
+                      </label>
+                    );
+                  })
                 ) : (
                   <p className="text-sm text-gray-500">Loading collections...</p>
                 )}
               </div>
-            </div>
+            </fieldset>
 
             {/* Artist Search */}
             <div className="space-y-4">
-              <h3 className="text-sm font-medium text-gray-900">Artist Address</h3>
+              <label htmlFor="filter-artist" className="block text-sm font-medium text-gray-900">
+                Artist Address
+              </label>
               <input
+                id="filter-artist"
                 type="text"
                 placeholder="Search by artist address"
                 value={filters.artist}
                 onChange={(e) => dispatch({ type: "SET_ARTIST", payload: e.target.value })}
                 list="recent-artists"
                 aria-label="Artist address"
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)]"
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2"
               />
               <datalist id="recent-artists">
                 {recentArtists.map((address) => (
@@ -311,14 +316,17 @@ export function FilterSidebar({ filters, dispatch, isOpen, setIsOpen, recentArti
 
             {/* Sort */}
             <div className="space-y-4">
-              <h3 className="text-sm font-medium text-gray-900">Sort by</h3>
+              <label htmlFor="filter-sort" className="block text-sm font-medium text-gray-900">
+                Sort by
+              </label>
               <select
+                id="filter-sort"
                 value={filters.sort}
                 onChange={(e) =>
                   dispatch({ type: "SET_SORT", payload: e.target.value as SortOption })
                 }
                 aria-label="Sort listings"
-                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)]"
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2"
               >
                 <option value="newest">Newest First</option>
                 <option value="oldest">Oldest First</option>
@@ -332,18 +340,20 @@ export function FilterSidebar({ filters, dispatch, isOpen, setIsOpen, recentArti
           {/* Footer */}
           <div className="border-t p-4 space-y-2">
             <button
+              type="button"
               data-testid="filter-reset-all"
               onClick={() => {
                 dispatch({ type: "CLEAR_ALL" });
                 setIsOpen(false);
               }}
-              className="w-full rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)]"
+              className="w-full rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-600 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2"
             >
               Reset all filters
             </button>
             <button
+              type="button"
               onClick={() => setIsOpen(false)}
-              className="w-full rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] lg:hidden"
+              className="w-full rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-color)] focus-visible:ring-offset-2 lg:hidden"
             >
               Close
             </button>

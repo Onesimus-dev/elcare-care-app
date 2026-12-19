@@ -21,6 +21,8 @@ export function useModalA11y(isOpen: boolean, onClose: () => void) {
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  // Stable, unique ids so modals can wire aria-labelledby / aria-describedby
+  // to their heading and description elements.
   const titleId = useId();
   const descriptionId = useId();
 
@@ -37,12 +39,10 @@ export function useModalA11y(isOpen: boolean, onClose: () => void) {
     const dialog = dialogRef.current;
     // Focus the dialog surface itself (not an arbitrary first field, which can
     // be surprising or trigger a mobile keyboard) so assistive tech announces
-    // the dialog's label immediately on open. `preventScroll` keeps the browser
-    // from jumping the page to bring the dialog into view.
-    dialog?.focus({ preventScroll: true });
-    if (window.scrollX !== scrollX || window.scrollY !== scrollY) {
-      window.scrollTo(scrollX, scrollY);
-    }
+    // the dialog's label immediately on open. The dialog must be focusable
+    // (tabIndex={-1}) and labelled via aria-labelledby={titleId} so the
+    // heading is announced as the dialog's accessible name.
+    dialog?.focus();
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -98,5 +98,5 @@ export function useModalA11y(isOpen: boolean, onClose: () => void) {
     };
   }, [isOpen]);
 
-  return { dialogRef, titleId, descriptionId };
+  return { dialogRef, titleId, descriptionId, headingProps: { id: titleId } };
 }

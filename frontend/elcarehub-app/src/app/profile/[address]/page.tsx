@@ -1,5 +1,6 @@
 import { Metadata } from 'next'
 import ProfileClient from './ProfileClient'
+import Breadcrumb from '@/components/ui/Breadcrumb'
 import { fetchRoyaltyStats, fetchArtistListings } from '@/lib/indexer'
 import { config } from '@/lib/config'
 
@@ -82,5 +83,19 @@ export async function generateMetadata({ params }: ProfilePageProps): Promise<Me
 
 export default async function ProfilePage({ params }: ProfilePageProps) {
   const { address } = await params
-  return <ProfileClient address={address} />
+  const shortAddress = `${address.slice(0, 6)}…${address.slice(-4)}`
+
+  return (
+    <div className="min-h-screen">
+      <div className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8">
+        <Breadcrumb
+          items={[
+            { label: 'Explore', href: '/explore' },
+            { label: `Artist Profile ${shortAddress}` },
+          ]}
+        />
+      </div>
+      <ProfileClient address={address} />
+    </div>
+  )
 }

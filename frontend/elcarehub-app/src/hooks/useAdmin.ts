@@ -1,4 +1,4 @@
-﻿// ─────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────
 // hooks/useAdmin.ts — Administrative hooks for stats + moderation
 // ─────────────────────────────────────────────────────────────
 
@@ -549,8 +549,8 @@ export function usePauseControls(adminPublicKey: string | null) {
         refresh();
     }, [refresh]);
 
-    const toggleGlobal = useCallback(async () => {
-        if (!adminPublicKey) return;
+    const toggleGlobal = useCallback(async (): Promise<boolean> => {
+        if (!adminPublicKey) return false;
         setIsProcessing(true);
         setError(null);
         const action = state.globalPaused ? "pause.global_disable" : "pause.global_enable";
@@ -568,6 +568,7 @@ export function usePauseControls(adminPublicKey: string | null) {
                 contractId: config.contractId,
             });
             await refresh();
+            return true;
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : "Toggle failed";
             const category = msg.toLowerCase().includes("rejected") || msg.toLowerCase().includes("cancelled")
@@ -577,13 +578,14 @@ export function usePauseControls(adminPublicKey: string | null) {
                 network: config.network,
             });
             setError(msg);
+            return false;
         } finally {
             setIsProcessing(false);
         }
     }, [adminPublicKey, state.globalPaused, refresh]);
 
-    const toggleCollection = useCallback(async (collectionAddress: string, currentlyPaused: boolean) => {
-        if (!adminPublicKey) return;
+    const toggleCollection = useCallback(async (collectionAddress: string, currentlyPaused: boolean): Promise<boolean> => {
+        if (!adminPublicKey) return false;
         setIsProcessing(true);
         setError(null);
         const action = currentlyPaused ? "pause.collection_disable" : "pause.collection_enable";
@@ -604,6 +606,7 @@ export function usePauseControls(adminPublicKey: string | null) {
                 network: config.network,
                 contractId: config.contractId,
             });
+            return true;
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : "Collection toggle failed";
             const category = msg.toLowerCase().includes("rejected") || msg.toLowerCase().includes("cancelled")
@@ -614,13 +617,14 @@ export function usePauseControls(adminPublicKey: string | null) {
                 network: config.network,
             });
             setError(msg);
+            return false;
         } finally {
             setIsProcessing(false);
         }
     }, [adminPublicKey]);
 
-    const toggleFunction = useCallback(async (fn: PausableFunction) => {
-        if (!adminPublicKey) return;
+    const toggleFunction = useCallback(async (fn: PausableFunction): Promise<boolean> => {
+        if (!adminPublicKey) return false;
         setIsProcessing(true);
         setError(null);
         const action = state.pausedFunctions[fn] ? "pause.function_disable" : "pause.function_enable";
@@ -647,6 +651,7 @@ export function usePauseControls(adminPublicKey: string | null) {
                 contractId: config.contractId,
             });
             await refresh();
+            return true;
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : "Function toggle failed";
             const category = msg.toLowerCase().includes("rejected") || msg.toLowerCase().includes("cancelled")
@@ -658,6 +663,7 @@ export function usePauseControls(adminPublicKey: string | null) {
             });
             setError(msg);
             await refresh(); // rollback optimistic update
+            return false;
         } finally {
             setIsProcessing(false);
         }
