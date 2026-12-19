@@ -65,6 +65,18 @@ export const WALLET_FIELD_CATALOGUE: WalletField[] = [
   // ── Operational — deleted after 90-day retention window ────────────────
   { table: 'OperationalAudit',  field: 'actor',           class: 'operational',  notes: 'Operator identity; pseudonymised in CSV exports' },
   { table: 'OperationalAudit',  field: 'ipAddress',       class: 'operational',  notes: 'Never exported in analytics' },
+  // ── Moderation evidence — redacted in place after the 180-day window
+  // (Issue #1268). Rows are never deleted; only the evidence text and the
+  // wallet-address columns listed below are replaced once the case has been
+  // closed longer than MODERATION_EVIDENCE_RETENTION_DAYS. Operator
+  // accountability labels (ModerationDecision.actor, ModerationAppeal.decidedBy)
+  // are retained like OperationalAudit.actor. No private key or wallet secret
+  // is ever stored on a moderation table.
+  { table: 'ModerationCase',    field: 'uploaderAddress', class: 'operational',  notes: 'Moderation evidence; pseudonymised by redaction sweep after retention window' },
+  { table: 'ModerationReport',  field: 'reporterAddress', class: 'operational',  notes: 'Moderation evidence; replaced with non-reversible label after retention window' },
+  { table: 'ModerationAppeal',  field: 'appellantAddress', class: 'operational', notes: 'Moderation evidence; replaced with non-reversible label after retention window' },
+  { table: 'ModerationDecision', field: 'actor',          class: 'operational',  notes: 'Moderator accountability label; retained indefinitely like OperationalAudit.actor' },
+  { table: 'ModerationAppeal',  field: 'decidedBy',       class: 'operational',  notes: 'Appeal-reviewer accountability label; retained indefinitely' },
 ];
 
 // ── Canonical tables — MUST NOT be deleted by the retention job ──────────────
@@ -164,6 +176,43 @@ describe('Retention catalogue — every wallet field has a documented class', ()
       (e) => CANONICAL_TABLES.has(e.table) && e.class === 'operational',
     );
     expect(violations).toHaveLength(0);
+  });
+
+  // ── Issue #1268 — moderation evidence retention ──────────────────────────
+
+  it('moderation wallet-bearing fields are catalogued and time-limited (operational)', () => {
+    const moderationEntries = WALLET_FIELD_CATALOGUE.filter((e) =>
+      e.table.startsWith('Moderation'),
+    );
+    // Every wallet-bearing column on the moderation tables must appear here.
+    const expected: Array<[string, string]> = [
+      ['ModerationCase', 'uploaderAddress'],
+      ['ModerationReport', 'reporterAddress'],
+      ['ModerationAppeal', 'appellantAddress'],
+      ['ModerationDecision', 'actor'],
+      ['ModerationAppeal', 'decidedBy'],
+    ];
+    for (const [table, field] of expected) {
+      expect(
+        moderationEntries.some((e) => e.table === table && e.field === field),
+        `${table}.${field} missing from moderation retention catalogue`,
+      ).toBe(true);
+    }
+    // Evidence columns are redacted after their window — none may claim to be
+    // retained indefinitely like canonical on-chain provenance.
+    for (const entry of moderationEntries) {
+      if (entry.field === 'actor' || entry.field === 'decidedBy') continue;
+      expect(entry.class, `${entry.table}.${entry.field}`).toBe('operational');
+    }
+  });
+
+  it('moderation evidence fields document redaction, not secret retention', () => {
+    for (const entry of WALLET_FIELD_CATALOGUE.filter((e) => e.table.startsWith('Moderation'))) {
+      expect(
+        /private key|wallet secret|mnemonic|seed phrase/i.test(entry.notes),
+        `${entry.table}.${entry.field} notes must not require retaining secret material`,
+      ).toBe(false);
+    }
   });
 });
 
