@@ -2,7 +2,7 @@
 
 **Owner:** Backend Lead · escalation → DevOps → CTO  
 **Dependencies:** Stellar RPC endpoint, PostgreSQL (`SyncState`, `LedgerCheckpoint`, `MarketplaceEvent` tables), Redis  
-**Triggers:** Log line `Re-org detected at ledger X`; `indexer_open_ledger_gaps{source="reorg"}` > 0; `indexer_stalled == 1` (deep reorg only)  
+**Triggers:** Log lines `Chain re-org detected` / `pollContract: reorg detected` / `Reorg: rolling back` / `CRITICAL: Re-org depth exceeds MAX_ROLLBACK_DEPTH — halting poller`; SSE frames `REORG` / `CRITICAL_REORG`; `indexer_ledger_gaps_created_total{source="reorg"}` increasing  
 **Expected state:** No re-org log lines; `indexer_open_ledger_gaps{source="reorg"} == 0`; `SyncState.lastLedger` advancing monotonically  
 **Recovery objective (RTO):** < 5 minutes for shallow (≤ 100 ledgers, auto-recovered); < 60 minutes for deep reorg requiring manual rollback
 
@@ -14,11 +14,17 @@
 ## Detection
 
 ### Automatic Signals
-- Logs: `Re-org detected at ledger X. Stored hash [Y] does not match network hash [Z]`
-- Logs: `Rolling back events from ledger A to B`
-- Prometheus: `indexer_open_ledger_gaps{source="reorg"}` > 0
-- Prometheus: `indexer_stalled` gauge == 1 (deep reorg halts the poller)
-- Health: `GET /readyz` returns 503 after `REORG_HALT_ON_DEEP=true` trigger
+- Logs: `Chain re-org detected` (shared-cursor hash mismatch, logged with `ledger`, `dbHash`, `networkHash`)
+- Logs: `pollContract: reorg detected` (per-contract cursor hash mismatch)
+- Logs: `Reorg: rolling back` → `Reorg: rollback complete` (with `resumeFromLedger`, `durationSeconds`)
+- Logs: `CRITICAL: Re-org depth exceeds MAX_ROLLBACK_DEPTH — halting poller` (deep reorg only)
+- SSE: `REORG` / `REORG_ENTITY` frames (shallow rollback); `CRITICAL_REORG` (deep reorg halt)
+- Prometheus: `indexer_ledger_gaps_created_total{source="reorg"}` increasing; `indexer_recovery_mode == 3` (`reorg_rollback`) or `== 4` (`halted`)
+- Prometheus: `indexer_stalled` gauge == 1 (deep reorg halts ledger progress)
+
+See [`reorg-confirmation-windows.md`](./reorg-confirmation-windows.md) for the
+confirmation model, state classification, and the full metrics/records
+verification set.
 
 ### Operator Diagnostic
 ```bash
@@ -57,8 +63,8 @@ curl http://localhost:4000/health/details \
 
 **DO:**
 - ✅ Allow auto-recovery to complete (typically resolves in < 60 seconds)
-- ✅ Watch logs for `Rollback complete. Resuming from safe ledger X`
-- ✅ Monitor `indexer_open_ledger_gaps` gauge — should return to 0
+- ✅ Watch logs for `Reorg: rollback complete` (with `resumeFromLedger`)
+- ✅ Monitor `indexer_recovery_mode` — returns to `0` (sync); open-gap gauges return to 0 after repair
 
 **DO NOT:**
 - ❌ Restart the indexer mid-rollback — risks partial rollback
@@ -69,11 +75,14 @@ curl http://localhost:4000/health/details \
 # Watch rollback progress
 docker compose logs -f indexer | grep -E 'reorg|rollback|resuming'
 
-# Expected log sequence:
-# [warn] Re-org detected at ledger 145020
-# [info] Rolling back events from ledger 145015 to 145020
-# [info] Rollback complete. Resuming ingestion from safe ledger 145014
-# [info] Processed ledger window [145015, 145025] — 3 events ingested
+# Expected log sequence (structured logger fields abbreviated):
+# [warn] Chain re-org detected {ledger: 145020, dbHash: a1b2c3..., networkHash: d4e5f6...}
+# [info] recovery-fsm: transition {from: "sync", to: "reorg_rollback"}
+# [warn] Reorg: rolling back {safeAtLedger: 145015}
+# [info] reorg: domain rollback complete {safeAtLedger, affectedListings, affectedAuctions, affectedOffers}
+# [info] Reorg: rollback complete {resumeFromLedger: 145016, durationSeconds: 0.412}
+# [info] reorg: emitting SSE correction event {safeLedger: 145015}
+# [info] recovery-fsm: transition {from: "reorg_rollback", to: "sync"}
 ```
 
 ### Verify No Data Loss
@@ -189,17 +198,26 @@ COMMIT;
 "
 ```
 
-**Step 3: Trigger admin recovery via API**
-```bash
-curl -X POST http://localhost:4000/admin/reorg-recovery \
-  -H "Authorization: Bearer $HEALTH_DETAILS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d "{
-    \"targetLedger\": $SAFE_LEDGER,
-    \"targetHash\": \"$SAFE_HASH\",
-    \"reason\": \"deep_reorg_operator_recovery_$(date +%Y%m%d)\"
-  }"
-```
+**Step 3: Resume the poller**
+
+> ⚠️ The poller code and halt messages reference `POST /admin/reorg-recovery`,
+> but **no such route is registered in `indexer/src/api/routes.ts`** in this
+> version — there is no API resume path. The halt flag lives in process memory
+> only, so the supported resume procedure is:
+
+1. Confirm the Step 2 transaction committed (`SyncState.lastLedger ==
+   $SAFE_LEDGER`).
+2. Restart the indexer process (deployment restart). On startup the poller
+   replays any incomplete `LedgerCheckpoint` windows idempotently (eventHash
+   uniqueness) and resumes polling from the reset cursors.
+3. Do **not** restart before the rollback commits — a restart alone clears the
+   halt flag without rolling anything back and the divergent history stays
+   indexed.
+
+Also purge derived caches for the affected range per
+[`stale-cache-diagnostic.md`](./stale-cache-diagnostic.md) (the automatic
+shallow-rollback cache purge does not run on the manual path), and record the
+rollback in the incident ticket.
 
 **Step 4: Re-index affected ledger range**
 ```bash

@@ -132,11 +132,11 @@ covered, even though the job reports `Completed`. See
      ```
 
 #### Scenario 2: Ledger Re-org Rollback Triggered
-* **Sample Log:**
+* **Sample Log (structured logger fields abbreviated):**
   ```text
-  [warn] Re-org detected at ledger 145020. Stored hash [a1b2c3...] does not match network hash [d4e5f6...].
-  [info] Rolling back events from ledger 145015 to 145020...
-  [info] Rollback complete. Resuming ingestion from safe ledger 145014.
+  [warn] Chain re-org detected {ledger: 145020, dbHash: "a1b2c3...", networkHash: "d4e5f6..."}
+  [warn] Reorg: rolling back {safeAtLedger: 145015}
+  [info] Reorg: rollback complete {resumeFromLedger: 145016, durationSeconds: 0.412}
   ```
 * **First Diagnostic Action:**
   If the rollback loop repeats continuously, check if the RPC endpoint was changed to a different node on a different branch or network, or reset `SyncState` to a known safe checkpoint.
