@@ -79,13 +79,20 @@ Compare against your client's supported range at startup. The OpenAPI `info.vers
 
 ## 3. Pagination & cursors
 
-List endpoints accept `page` + `limit` (defaults vary by route). Activity/history endpoints may return `hasMore: true`.
+> Issue #1253 · Full specification, route matrix, cache-key rules, and empty/final page examples live in [`docs/guides/cursor-pagination.md`](./cursor-pagination.md).
+
+Forward cursor pagination uses opaque, HMAC-SHA-256 signed base64url tokens returned in the `X-Next-Cursor` response header (`""` signals the final or empty page) alongside `X-Total-Count`:
 
 ```bash
-curl -s "$INDEXER_URL/listings?page=1&limit=20"
+curl -i "$INDEXER_URL/auctions?limit=20&cursor_direction=desc"
+# Pass the opaque X-Next-Cursor value verbatim on the next request:
+curl -i "$INDEXER_URL/auctions?limit=20&cursor_direction=desc&cursor=<X-Next-Cursor>"
 ```
 
-For large backfills prefer incremental polling by `lastIndexedLedger` from `/health` rather than deep pagination.
+- **Opaque contract:** Cursors are **not** user-editable identifiers and are bound to a single endpoint tag (`lst`, `auc`, `off`, `col`, `crc`, `wac`); tampering or reusing a cursor on another endpoint returns `400 BAD_REQUEST`.
+- **Supported forward-cursor routes:** `GET /listings`, `GET /auctions`, `GET /offers`, `GET /collections`, `GET /creators/:address/collections`, and `GET /wallets/:address/activity`. (Offset-only routes: `/collections/:address/tokens`, `/wallets/:address/royalty-breakdown`, `/sync/gaps`, `/search`; price-sorted `/listings` also requires `offset`.)
+- **Bounds & exclusivity:** `limit` is `0–100` (default `20`, or `0–200` default `50` on wallet activity), `offset` is `0–10000` and is ignored when `cursor` (or legacy `cursor_ledger`) is present. Strip `offset` when sending `cursor` to keep Redis cache keys (`cache:${originalUrl}`) clean.
+- For large backfills prefer incremental polling by `lastIndexedLedger` from `/health` rather than deep pagination.
 
 ---
 

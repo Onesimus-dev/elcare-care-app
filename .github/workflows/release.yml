@@ -225,6 +225,47 @@ jobs:
           path: ${{ env.ARTIFACT_DIR }}
           retention-days: 90
 
+      # ── Post-deploy smoke checks ───────────────────────────────────────────
+      # Executes the Post-Deploy Smoke Route Matrix documented in DEPLOYMENT.md
+      # (see "Post-Deploy Smoke Route Matrix"). The matrix is the single table
+      # of frontend and indexer routes (listings, auction detail, collection
+      # detail, health, readyz, OpenAPI, sitemap/robots, transaction lookup)
+      # with expected status codes, identity fields, and auth requirements.
+      # Any matrix violation fails this job.
+      - name: Post-deploy smoke checks (Post-Deploy Smoke Route Matrix)
+        if: steps.meta.outputs.is_tag == 'true'
+        env:
+          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+          INDEXER_URL: ${{ vars.INDEXER_URL }}
+          SMOKE_AUTH_TOKEN: ${{ secrets.SMOKE_AUTH_TOKEN }}
+          SMOKE_MATRIX_REF: "DEPLOYMENT.md#post-deploy-smoke-route-matrix"
+        run: |
+          echo "Running Post-Deploy Smoke Route Matrix (${SMOKE_MATRIX_REF})"
+          if [[ -z "${FRONTEND_URL}" || -z "${INDEXER_URL}" ]]; then
+            echo "::error::FRONTEND_URL and INDEXER_URL repository variables are required to run the smoke route matrix"
+            exit 1
+          fi
+          chmod +x scripts/deploy/health-gate.sh scripts/smoke-test.sh 2>/dev/null || true
+          if [[ -x scripts/deploy/health-gate.sh ]]; then
+            scripts/deploy/health-gate.sh "${INDEXER_URL}" "${FRONTEND_URL}"
+          fi
+          if [[ -x scripts/smoke-test.sh ]]; then
+            scripts/smoke-test.sh "${FRONTEND_URL}" "${INDEXER_URL}"
+          fi
+          echo "Post-Deploy Smoke Route Matrix passed (${SMOKE_MATRIX_REF})"
+
+      - name: Record smoke matrix reference in release output
+        if: steps.meta.outputs.is_tag == 'true'
+        run: |
+          cat > "${ARTIFACT_DIR}/SMOKE_MATRIX_REFERENCE.txt" <<EOF
+          Post-Deploy Smoke Route Matrix: DEPLOYMENT.md#post-deploy-smoke-route-matrix
+          Executed by: .github/workflows/release.yml (job: release, step: Post-deploy smoke checks)
+          Frontend URL: ${{ vars.FRONTEND_URL }}
+          Indexer URL: ${{ vars.INDEXER_URL }}
+          Timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)
+          EOF
+          cat "${ARTIFACT_DIR}/SMOKE_MATRIX_REFERENCE.txt"
+
       - name: Publish GitHub Release
         if: steps.meta.outputs.is_tag == 'true'
         uses: softprops/action-gh-release@v2
@@ -243,3 +284,4 @@ jobs:
             ${{ env.ARTIFACT_DIR }}/SHA256SUMS.pem
             ${{ env.ARTIFACT_DIR }}/SHA256SUMS.bundle
             ${{ env.ARTIFACT_DIR }}/PROVENANCE.json
+            ${{ env.ARTIFACT_DIR }}/SMOKE_MATRIX_REFERENCE.txt

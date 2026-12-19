@@ -8,6 +8,13 @@
 // feature branch we keep it dependency-free and deterministic.
 //
 // The scheduler ticks every 30 seconds and evaluates due reminders.
+//
+// Permission & fallback behavior (Issue #1247):
+// Push handlers run in registration order and fall through to subsequent
+// handlers (e.g. in-app / email / sms / whatsapp) if browser/push delivery
+// throws (for instance when browser notification permission is denied or
+// unsupported). If all handlers fail, the reminder is marked "failed" with
+// an actionable reason rather than silently dropped.
 
 import type { CareReminder } from "./types";
 import { listAllReminders, markReminderSent, markReminderFailed } from "./store";

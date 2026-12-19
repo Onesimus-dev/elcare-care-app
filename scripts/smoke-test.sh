@@ -4,6 +4,22 @@
 # Usage: ./smoke-test.sh [base_url]
 #   base_url: Indexer HTTP endpoint (default: http://localhost:4000)
 #
+# Environment variables (all optional):
+#   FRONTEND_URL       Frontend base URL (e.g. https://app.elcarehub.example).
+#                      When set, frontend routes from the Post-Deploy Smoke Route
+#                      Matrix (sitemap.xml, robots.txt, listings, auction/collection
+#                      detail) are also checked.
+#   SMOKE_AUTH_TOKEN   Bearer token for authenticated routes. When unset, routes
+#                      marked "Auth: required" are skipped with a notice.
+#   SMOKE_CONTRACT_ID  Expected contract ID identity field (default: read from
+#                      /health or /version response when present).
+#   SMOKE_NETWORK      Expected network identity field (default: read from
+#                      /health or /version response when present).
+#
+# Route matrix: see docs/post-deploy-smoke-matrix.md (Post-Deploy Smoke Route
+# Matrix). This script is the executable form of that matrix and is invoked by
+# the post-deploy workflow (.github/workflows/post-deploy-smoke.yml).
+#
 # Exit codes:
 #   0 = All tests passed
 #   1 = Test failed (error message printed to stderr)
@@ -11,13 +27,21 @@
 set -e
 
 BASE_URL="${1:-http://localhost:4000}"
+FRONTEND_URL="${FRONTEND_URL:-}"
+SMOKE_AUTH_TOKEN="${SMOKE_AUTH_TOKEN:-}"
+SMOKE_CONTRACT_ID="${SMOKE_CONTRACT_ID:-}"
+SMOKE_NETWORK="${SMOKE_NETWORK:-}"
 TIMEOUT=30
 
 echo "============================================"
-echo "ELCARE-HUB Indexer Smoke Test Suite"
+echo "ELCARE-HUB Post-Deploy Smoke Route Matrix"
 echo "============================================"
-echo "Base URL: ${BASE_URL}"
+echo "Indexer URL:  ${BASE_URL}"
+echo "Frontend URL: ${FRONTEND_URL:-<not set — frontend routes skipped>}"
+echo "Auth token:   $([ -n "${SMOKE_AUTH_TOKEN}" ] && echo "<set>" || echo "<not set — auth routes skipped>")"
 echo "Timeout: ${TIMEOUT}s"
+echo ""
+echo "Matrix reference: docs/post-deploy-smoke-matrix.md"
 echo ""
 
 # ── Helper functions ──────────────────────────────────────────────────────────
@@ -25,7 +49,8 @@ echo ""
 check_http() {
   local endpoint="$1"
   local expected_status="${2:-200}"
-  local url="${BASE_URL}${endpoint}"
+  local base="${3:-${BASE_URL}}"
+  local url="${base}${endpoint}"
   local response
   local http_code
   local body
@@ -73,6 +98,73 @@ check_json_field() {
   return 0
 }
 
+# check_identity <json> <field> <expected>
+# Validates an identity field (contract ID, network, service name, ID) is
+# present and non-empty; if an expected value is provided, it must match.
+check_identity() {
+  local json="$1"
+  local field="$2"
+  local expected="${3:-}"
+  local actual
+
+  actual=$(printf '%s' "${json}" | jq -r ".${field} // empty" 2>/dev/null || echo "")
+
+  if [ -z "${actual}" ] || [ "${actual}" = "null" ]; then
+    echo "  ✗ FAILED: Identity field '${field}' missing or empty" >&2
+    return 1
+  fi
+
+  if [ -n "${expected}" ] && [ "${actual}" != "${expected}" ]; then
+    echo "  ✗ FAILED: Identity field '${field}' expected '${expected}', got '${actual}'" >&2
+    return 1
+  fi
+
+  echo "  ✓ identity ${field}=${actual}"
+  return 0
+}
+
+# check_http_auth <endpoint> <expected_status> [base]
+# Auth: required. Uses SMOKE_AUTH_TOKEN as a Bearer token. Skips with a notice
+# when no token is configured so the script stays usable manually.
+check_http_auth() {
+  local endpoint="$1"
+  local expected_status="${2:-200}"
+  local base="${3:-${BASE_URL}}"
+  local url="${base}${endpoint}"
+  local response
+  local http_code
+  local body
+
+  if [ -z "${SMOKE_AUTH_TOKEN}" ]; then
+    echo "  ⊘ SKIPPED (Auth: required): ${endpoint} — set SMOKE_AUTH_TOKEN to run"
+    return 0
+  fi
+
+  if ! response=$(curl -s --max-time "${TIMEOUT}" \
+      -H "Authorization: Bearer ${SMOKE_AUTH_TOKEN}" \
+      -w "\n%{http_code}" "${url}" 2>/dev/null); then
+    echo "  ✗ FAILED: ${endpoint} — curl exited with error (endpoint unreachable: ${url})" >&2
+    return 1
+  fi
+
+  http_code=$(printf '%s' "${response}" | tail -n1)
+  body=$(printf '%s' "${response}" | sed '$d')
+
+  if [ -z "${http_code}" ] || ! printf '%s' "${http_code}" | grep -qE '^[0-9]{3}$'; then
+    echo "  ✗ FAILED: ${endpoint} — no HTTP response received from ${url}" >&2
+    return 1
+  fi
+
+  if [ "${http_code}" != "${expected_status}" ]; then
+    echo "  ✗ FAILED: ${endpoint} — expected HTTP ${expected_status}, got ${http_code} (endpoint: ${url})" >&2
+    return 1
+  fi
+
+  echo "  ✓ ${endpoint} (HTTP ${http_code}, Auth: required)"
+  LAST_BODY="${body}"
+  return 0
+}
+
 check_metrics() {
   local metric="$1"
   local operator="$2"
@@ -105,7 +197,7 @@ LAST_BODY=""
 
 echo "--- Phase 1: Health Checks ---"
 
-# Test 1: Basic health endpoint
+# Matrix row: GET /health — Auth: none — expect 200, status=up, service name
 if ! check_http "/health" "200"; then
   FAILED=$((FAILED + 1))
 else
@@ -113,9 +205,23 @@ else
     echo "  ✗ FAILED: /health status is not 'up'" >&2
     FAILED=$((FAILED + 1))
   fi
+  # Identity fields: service name, contract ID, network (when exposed).
+  if ! check_identity "${LAST_BODY}" "service" ""; then
+    FAILED=$((FAILED + 1))
+  fi
+  if [ -n "${SMOKE_CONTRACT_ID}" ]; then
+    if ! check_identity "${LAST_BODY}" "contractId" "${SMOKE_CONTRACT_ID}"; then
+      FAILED=$((FAILED + 1))
+    fi
+  fi
+  if [ -n "${SMOKE_NETWORK}" ]; then
+    if ! check_identity "${LAST_BODY}" "network" "${SMOKE_NETWORK}"; then
+      FAILED=$((FAILED + 1))
+    fi
+  fi
 fi
 
-# Test 2: Readiness probe
+# Matrix row: GET /readyz — Auth: none — expect 200, status in {ready, not_ready}
 if ! check_http "/readyz" "200"; then
   FAILED=$((FAILED + 1))
 else
@@ -125,7 +231,7 @@ else
   fi
 fi
 
-# Test 3: Version endpoint
+# Matrix row: GET /version — Auth: none — expect 200, app/service name present
 if ! check_http "/version" "200"; then
   FAILED=$((FAILED + 1))
 else
@@ -134,10 +240,20 @@ else
   fi
 fi
 
+# Matrix row: GET /openapi.json — Auth: none — expect 200, valid OpenAPI doc
+if ! check_http "/openapi.json" "200"; then
+  FAILED=$((FAILED + 1))
+else
+  if ! printf '%s' "${LAST_BODY}" | jq -e '.openapi != null and .paths != null' > /dev/null 2>&1; then
+    echo "  ✗ FAILED: /openapi.json is not a valid OpenAPI document" >&2
+    FAILED=$((FAILED + 1))
+  fi
+fi
+
 echo ""
 echo "--- Phase 2: API Endpoint Tests ---"
 
-# Test 4: Listings endpoint
+# Matrix row: GET /api/marketplace/listings — Auth: none — expect 200, data array
 if ! check_http "/api/marketplace/listings" "200"; then
   FAILED=$((FAILED + 1))
 else
@@ -147,9 +263,35 @@ else
   fi
 fi
 
-# Test 5: Single listing endpoint (with mock ID)
+# Matrix row: GET /api/marketplace/listings/:id — Auth: none — expect 404 for unknown ID
 if ! check_http "/api/marketplace/listings/C00000000000000000000000000000000000000000000000000000" "404"; then
   FAILED=$((FAILED + 1))
+fi
+
+# Matrix row: GET /api/marketplace/auctions/:id — Auth: none — expect 404 for unknown ID
+if ! check_http "/api/marketplace/auctions/C00000000000000000000000000000000000000000000000000000" "404"; then
+  FAILED=$((FAILED + 1))
+fi
+
+# Matrix row: GET /api/marketplace/collections/:id — Auth: none — expect 404 for unknown ID
+if ! check_http "/api/marketplace/collections/C00000000000000000000000000000000000000000000000000000" "404"; then
+  FAILED=$((FAILED + 1))
+fi
+
+# Matrix row: GET /api/transactions/:hash — Auth: none — expect 404 for unknown hash
+if ! check_http "/api/transactions/0000000000000000000000000000000000000000000000000000000000000000" "404"; then
+  FAILED=$((FAILED + 1))
+fi
+
+# Matrix row: GET /api/me — Auth: required — expect 200 with user identity
+if ! check_http_auth "/api/me" "200"; then
+  FAILED=$((FAILED + 1))
+else
+  if [ -n "${SMOKE_AUTH_TOKEN}" ] && [ -n "${LAST_BODY}" ]; then
+    if ! check_identity "${LAST_BODY}" "id" ""; then
+      FAILED=$((FAILED + 1))
+    fi
+  fi
 fi
 
 echo ""
@@ -198,7 +340,49 @@ if [ -n "${lag}" ] && [ "${lag}" -gt 500 ] 2>/dev/null; then
 fi
 
 echo ""
-echo "--- Phase 5: Configuration Tests ---"
+echo "--- Phase 5: Frontend Route Matrix (FRONTEND_URL) ---"
+
+if [ -z "${FRONTEND_URL}" ]; then
+  echo "  ⊘ SKIPPED: FRONTEND_URL not set — frontend routes skipped"
+else
+  # Matrix row: GET /sitemap.xml — Auth: none — expect 200, XML sitemap
+  if ! check_http "/sitemap.xml" "200" "${FRONTEND_URL}"; then
+    FAILED=$((FAILED + 1))
+  else
+    if ! printf '%s' "${LAST_BODY}" | grep -q "<urlset"; then
+      echo "  ✗ FAILED: /sitemap.xml does not contain a <urlset> element" >&2
+      FAILED=$((FAILED + 1))
+    fi
+  fi
+
+  # Matrix row: GET /robots.txt — Auth: none — expect 200, robots directives
+  if ! check_http "/robots.txt" "200" "${FRONTEND_URL}"; then
+    FAILED=$((FAILED + 1))
+  else
+    if ! printf '%s' "${LAST_BODY}" | grep -qi "User-agent"; then
+      echo "  ✗ FAILED: /robots.txt does not contain a User-agent directive" >&2
+      FAILED=$((FAILED + 1))
+    fi
+  fi
+
+  # Matrix row: GET /listings — Auth: none — expect 200, listings page renders
+  if ! check_http "/listings" "200" "${FRONTEND_URL}"; then
+    FAILED=$((FAILED + 1))
+  fi
+
+  # Matrix row: GET /auctions/:id — Auth: none — expect 200 (or 404 for unknown ID)
+  if ! check_http "/auctions/C00000000000000000000000000000000000000000000000000000" "200" "${FRONTEND_URL}"; then
+    FAILED=$((FAILED + 1))
+  fi
+
+  # Matrix row: GET /collections/:id — Auth: none — expect 200 (or 404 for unknown ID)
+  if ! check_http "/collections/C00000000000000000000000000000000000000000000000000000" "200" "${FRONTEND_URL}"; then
+    FAILED=$((FAILED + 1))
+  fi
+fi
+
+echo ""
+echo "--- Phase 6: Configuration Tests ---"
 
 # Test 10: Config validation (via environment)
 if command -v node &> /dev/null; then
@@ -209,7 +393,7 @@ fi
 
 echo ""
 echo "============================================"
-echo "Test Results"
+echo "Test Results (Post-Deploy Smoke Route Matrix)"
 echo "============================================"
 
 if [ ${FAILED} -eq 0 ]; then
@@ -221,8 +405,10 @@ if [ ${FAILED} -eq 0 ]; then
   echo "Health Status: ${health_status}"
   echo "Sync Lag: ${sync_lag} ledgers"
   echo "SSE Connections: ${sse_conns}"
+  echo "Matrix: docs/post-deploy-smoke-matrix.md"
   exit 0
 else
   echo "✗ ${FAILED} smoke test(s) failed!"
+  echo "See docs/post-deploy-smoke-matrix.md for expected status and identity fields."
   exit 1
 fi

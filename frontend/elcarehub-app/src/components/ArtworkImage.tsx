@@ -18,6 +18,40 @@ import { getArtworkAltText } from "@/lib/altText";
 /** How many times an artwork image will attempt to reload before giving up. */
 const DEFAULT_MAX_RETRIES = 2;
 
+/**
+ * Returns true only for absolute http(s) URLs that can be safely handed to
+ * next/image. Rejects empty strings, relative paths, javascript:/data: URIs,
+ * and other malformed values so we never render a broken image.
+ */
+function isSafeImageUrl(url: unknown): url is string {
+  if (typeof url !== "string") return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Normalizes a metadata image value into a list of safe gateway URLs.
+ * Returns null when the image is missing or malformed.
+ */
+function getSafeGatewayUrls(image: unknown): string[] | null {
+  if (typeof image !== "string" || !image.trim()) return null;
+  let urls: string[] | null = null;
+  try {
+    urls = getGatewayUrls(image);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(urls)) return null;
+  const safe = urls.filter(isSafeImageUrl);
+  return safe.length > 0 ? safe : null;
+}
+
 export interface ArtworkImageProps {
   /** IPFS metadata containing the image CID and alt text */
   metadata: ArtworkMetadata | null;
@@ -70,9 +104,7 @@ export function ArtworkImage({
     setGatewayIndex(0);
   }, [metadata?.image]);
 
-  const imageUrls: string[] | null = metadata?.image
-    ? getGatewayUrls(metadata.image)
-    : null;
+  const imageUrls: string[] | null = getSafeGatewayUrls(metadata?.image);
 
   const currentImageUrl = imageUrls?.[gatewayIndex] ?? null;
   const allGatewaysExhausted = imageUrls !== null && gatewayIndex >= imageUrls.length;
@@ -159,16 +191,20 @@ export function ArtworkImage({
     );
   }
 
-  // All gateways exhausted or no image field — decorative placeholder, hidden from assistive tech
+  // All gateways exhausted, no image field, or malformed image URL.
+  // Render a fixed-dimension placeholder matching the configured aspect ratio
+  // so missing/broken images never cause layout shift.
   const missingLabel = t("artwork_missing") || "No Artwork";
   return (
     <div
-      className={`flex h-full w-full flex-col items-center justify-center bg-gray-50 text-gray-400 ${className}`}
-      aria-hidden="true"
+      className={`relative ${aspectRatio} overflow-hidden ${bgColor} ${className}`}
+      aria-label={missingLabel}
       data-testid="artwork-missing"
     >
-      <span className="text-4xl mb-2">🖼️</span>
-      <span className="text-xs font-medium uppercase tracking-wider">{missingLabel}</span>
+      <div className="flex h-full w-full flex-col items-center justify-center bg-gray-50 text-gray-400">
+        <span className="text-4xl mb-2" aria-hidden="true">🖼️</span>
+        <span className="text-xs font-medium uppercase tracking-wider">{missingLabel}</span>
+      </div>
     </div>
   );
 }

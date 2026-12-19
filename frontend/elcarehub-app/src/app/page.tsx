@@ -94,7 +94,10 @@ export default function HomePage() {
       {/* ═══════════════════════════════════════════════════════
           HERO SECTION — Full-screen immersive
       ═══════════════════════════════════════════════════════ */}
-      <section className="relative h-screen min-h-[700px] max-h-[1000px] overflow-hidden">
+      <section
+        aria-labelledby="hero-heading"
+        className="relative h-screen min-h-[700px] max-h-[1000px] overflow-hidden"
+      >
         {/* Background images with crossfade */}
         {HERO_IMAGES.map((src, i) => (
           <div
@@ -130,8 +133,11 @@ export default function HomePage() {
             Africa&apos;s Cultural Marketplace on Stellar
           </div>
 
-          {/* Main Heading */}
-          <h1 className={`max-w-5xl font-display font-bold leading-[1.06] tracking-tight transition-all duration-1000 delay-200 ${heroLoaded ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"}`}>
+          {/* Main Heading — the single level-one heading for this route */}
+          <h1
+            id="hero-heading"
+            className={`max-w-5xl font-display font-bold leading-[1.06] tracking-tight transition-all duration-1000 delay-200 ${heroLoaded ? "opacity-100 translate-y-0" : "opacity-0 translate-y-8"}`}
+          >
             <span className="block text-4xl sm:text-5xl md:text-6xl lg:text-7xl text-white drop-shadow-lg">
               Where African Art
             </span>
@@ -170,6 +176,8 @@ export default function HomePage() {
               <button
                 key={i}
                 onClick={() => setHeroIdx(i)}
+                aria-label={`Show hero image ${i + 1} of ${HERO_IMAGES.length}`}
+                aria-current={heroIdx === i ? "true" : undefined}
                 className={`h-1.5 rounded-full transition-all duration-500 ${heroIdx === i ? "w-8 bg-brand-400" : "w-3 bg-white/30 hover:bg-white/50"}`}
               />
             ))}
@@ -189,12 +197,19 @@ export default function HomePage() {
       {/* ═══════════════════════════════════════════════════════
           STATS SECTION
       ═══════════════════════════════════════════════════════ */}
-      <section ref={statsView.ref} className="relative mudcloth-bg py-20 overflow-hidden">
+      <section
+        ref={statsView.ref}
+        aria-labelledby="stats-heading"
+        className="relative mudcloth-bg py-20 overflow-hidden"
+      >
         <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6">
-          {/* Section label */}
-          <p className="text-center text-brand-500 font-semibold text-xs tracking-widest uppercase mb-10">
+          {/* Section label — level-two heading, styled as a label */}
+          <h2
+            id="stats-heading"
+            className="text-center text-brand-500 font-semibold text-xs tracking-widest uppercase mb-10"
+          >
             ✦ Live Marketplace Stats
-          </p>
+          </h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 text-center">
             {[
               { value: artists,  suffix: "+",    label: "African Artists",  icon: Users,     color: "text-brand-400" },
@@ -206,7 +221,7 @@ export default function HomePage() {
                 className={`stat-card transition-all duration-700 ${statsView.inView ? "opacity-100 translate-y-0" : "opacity-0 translate-y-6"}`}
                 style={{ transitionDelay: `${i * 180}ms` }}
               >
-                <stat.icon size={28} className={`mx-auto mb-3 ${stat.color}`} />
+                <stat.icon size={28} className={`mx-auto mb-3 ${stat.color}`} aria-hidden="true" />
                 <p className="text-3xl sm:text-4xl font-display font-bold text-white">
                   {stat.value.toLocaleString()}
                   <span className={stat.color}>{stat.suffix}</span>
@@ -280,14 +295,21 @@ function HowItWorksSection() {
   ];
 
   return (
-    <section ref={sectionView.ref} className="py-20 md:py-28 canvas-bg">
+    <section
+      ref={sectionView.ref}
+      aria-labelledby="how-it-works-heading"
+      className="py-20 md:py-28 canvas-bg"
+    >
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
         {/* Header */}
         <div className="text-center max-w-2xl mx-auto mb-16">
           <p className="text-brand-600 font-semibold text-xs tracking-widest uppercase mb-3">
             ✦ Simple Process
           </p>
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-display font-bold text-midnight-900">
+          <h2
+            id="how-it-works-heading"
+            className="text-3xl sm:text-4xl lg:text-5xl font-display font-bold text-midnight-900"
+          >
             How <span className="text-brand-600">ElcareHub</span> Works
           </h2>
           <p className="mt-4 text-earth-DEFAULT text-base leading-relaxed">
@@ -307,12 +329,15 @@ function HowItWorksSection() {
               style={{ transitionDelay: `${i * 150}ms` }}
             >
               {/* Step number watermark */}
-              <span className="absolute top-5 right-5 text-5xl font-display font-bold text-canvas-200 group-hover:text-canvas-300 transition-colors select-none">
+              <span
+                aria-hidden="true"
+                className="absolute top-5 right-5 text-5xl font-display font-bold text-canvas-200 group-hover:text-canvas-300 transition-colors select-none"
+              >
                 {step.num}
               </span>
               {/* Icon */}
               <div className={`mb-5 inline-flex items-center justify-center w-14 h-14 rounded-xl bg-gradient-to-br ${step.color} text-white shadow-lg`}>
-                <step.icon size={24} />
+                <step.icon size={24} aria-hidden="true" />
               </div>
               <h3 className="text-lg font-display font-bold text-midnight-900 mb-2">{step.title}</h3>
               <p className="text-sm text-earth-DEFAULT leading-relaxed">{step.desc}</p>
@@ -333,6 +358,7 @@ function CulturalMissionSection() {
   return (
     <section
       ref={sectionView.ref}
+      aria-labelledby="mission-heading"
       className="relative py-20 md:py-28 overflow-hidden mudcloth-bg"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
@@ -347,7 +373,10 @@ function CulturalMissionSection() {
             <p className="text-brand-400 font-semibold text-sm tracking-widest uppercase mb-4">
               ✦ Our Mission
             </p>
-            <h2 className="text-3xl sm:text-4xl lg:text-5xl font-display font-bold text-white leading-tight">
+            <h2
+              id="mission-heading"
+              className="text-3xl sm:text-4xl lg:text-5xl font-display font-bold text-white leading-tight"
+            >
               Preserving African Heritage,{" "}
               <span className="shimmer-text">One Artwork at a Time</span>
             </h2>
@@ -367,15 +396,15 @@ function CulturalMissionSection() {
 
             <div className="mt-8 flex flex-wrap gap-4">
               <div className="flex items-center gap-2 text-sm text-canvas-100/70">
-                <div className="w-2 h-2 rounded-full bg-mint-400" />
+                <div className="w-2 h-2 rounded-full bg-mint-400" aria-hidden="true" />
                 Artist-first economics
               </div>
               <div className="flex items-center gap-2 text-sm text-canvas-100/70">
-                <div className="w-2 h-2 rounded-full bg-brand-400" />
+                <div className="w-2 h-2 rounded-full bg-brand-400" aria-hidden="true" />
                 On-chain provenance
               </div>
               <div className="flex items-center gap-2 text-sm text-canvas-100/70">
-                <div className="w-2 h-2 rounded-full bg-terracotta-400" />
+                <div className="w-2 h-2 rounded-full bg-terracotta-400" aria-hidden="true" />
                 Cultural preservation
               </div>
             </div>
@@ -455,11 +484,12 @@ function FinalCTASection({
       <div className="tribal-strip" />
       <section
         ref={ctaView.ref}
+        aria-labelledby="cta-heading"
         className="relative py-24 md:py-32 bg-midnight-900 overflow-hidden"
       >
         {/* Background accents */}
-        <div className="absolute top-0 left-1/4 w-96 h-96 rounded-full bg-brand-500/5 blur-3xl" />
-        <div className="absolute bottom-0 right-1/4 w-96 h-96 rounded-full bg-terracotta-500/5 blur-3xl" />
+        <div className="absolute top-0 left-1/4 w-96 h-96 rounded-full bg-brand-500/5 blur-3xl" aria-hidden="true" />
+        <div className="absolute bottom-0 right-1/4 w-96 h-96 rounded-full bg-terracotta-500/5 blur-3xl" aria-hidden="true" />
 
         <div
           className={`relative z-10 mx-auto max-w-3xl px-4 sm:px-6 text-center transition-all duration-700 ${ctaView.inView
@@ -468,7 +498,10 @@ function FinalCTASection({
             }`}
         >
           <div className="adinkra-pattern">
-            <h2 className="text-3xl sm:text-4xl lg:text-5xl font-display font-bold text-white leading-tight">
+            <h2
+              id="cta-heading"
+              className="text-3xl sm:text-4xl lg:text-5xl font-display font-bold text-white leading-tight"
+            >
               Ready to Own a Piece of{" "}
               <span className="shimmer-text">African Heritage?</span>
             </h2>
@@ -487,7 +520,7 @@ function FinalCTASection({
               disabled={isConnecting}
               className="group flex items-center gap-3 rounded-xl bg-brand-500 px-8 py-4 text-base font-semibold text-white shadow-lg shadow-brand-500/25 hover:bg-brand-600 hover:shadow-xl hover:shadow-brand-500/35 disabled:opacity-60 transition-all duration-300"
             >
-              <Wallet size={20} />
+              <Wallet size={20} aria-hidden="true" />
               {isConnected
                 ? "Go to Marketplace"
                 : isConnecting
@@ -495,6 +528,7 @@ function FinalCTASection({
                   : "Connect Wallet & Start"}
               <ArrowRight
                 size={18}
+                aria-hidden="true"
                 className="group-hover:translate-x-1 transition-transform"
               />
             </button>
@@ -503,7 +537,7 @@ function FinalCTASection({
               href="/dashboard"
               className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 backdrop-blur-sm px-8 py-4 text-base font-medium text-white/80 hover:bg-white/10 hover:text-white hover:border-white/25 transition-all duration-300"
             >
-              <Palette size={20} />
+              <Palette size={20} aria-hidden="true" />
               List Your Art
             </Link>
           </div>
@@ -511,17 +545,17 @@ function FinalCTASection({
           {/* Trust badges */}
           <div className="mt-14 flex flex-wrap items-center justify-center gap-6 text-xs text-white/30">
             <div className="flex items-center gap-2">
-              <Shield size={14} />
+              <Shield size={14} aria-hidden="true" />
               <span>Secured by Stellar</span>
             </div>
-            <div className="w-px h-4 bg-white/10" />
+            <div className="w-px h-4 bg-white/10" aria-hidden="true" />
             <div className="flex items-center gap-2">
-              <Globe size={14} />
+              <Globe size={14} aria-hidden="true" />
               <span>IPFS Stored</span>
             </div>
-            <div className="w-px h-4 bg-white/10" />
+            <div className="w-px h-4 bg-white/10" aria-hidden="true" />
             <div className="flex items-center gap-2">
-              <Wallet size={14} />
+              <Wallet size={14} aria-hidden="true" />
               <span>Freighter Compatible</span>
             </div>
           </div>

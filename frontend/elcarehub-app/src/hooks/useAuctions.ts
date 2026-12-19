@@ -4,7 +4,7 @@
 
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   getAllAuctions,
   getAuction,
@@ -51,12 +51,45 @@ export function useMinBidIncrement() {
 // ── useAuctions ──────────────────────────────────────────────
 
 /**
+ * Issue #1244 — server-time reference for countdowns.
+ *
+ * Countdowns must not rely on the local clock (which drifts and freezes
+ * while a tab is suspended). Instead we anchor to the server/indexer time
+ * captured at the moment auction data was fetched, and derive the current
+ * server time as `serverTimeAtFetch + (Date.now() - localTimeAtFetch)`.
+ * This keeps countdowns accurate after resume without re-fetching.
+ */
+export interface AuctionServerTime {
+  /** Server/indexer time (ms since epoch) at the moment auctions were fetched. */
+  serverTimeMs: number;
+  /** Local clock time (ms since epoch) captured alongside `serverTimeMs`. */
+  localTimeMs: number;
+}
+
+function readServerTimeMs(response: unknown): number | null {
+  if (!response || typeof response !== "object") return null;
+  const candidate =
+    (response as { serverTime?: unknown }).serverTime ??
+    (response as { server_time?: unknown }).server_time ??
+    (response as { timestamp?: unknown }).timestamp;
+  if (typeof candidate === "number" && Number.isFinite(candidate)) return candidate;
+  if (typeof candidate === "string") {
+    const parsed = Date.parse(candidate);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+/**
  * Fetches all auctions — prefers the indexer, falls back to on-chain.
+ * Also exposes a server-time reference so countdowns stay accurate across
+ * tab suspension and local-clock drift.
  */
 export function useAuctions() {
   const [auctions, setAuctions] = useState<Auction[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [serverTime, setServerTime] = useState<AuctionServerTime | null>(null);
   useTransientErrorToast(error);
 
   const refresh = useCallback(async () => {
@@ -66,6 +99,9 @@ export function useAuctions() {
       try {
         const raw = await fetchAuctions();
         if (raw.length >= 0) {
+          const localNow = Date.now();
+          const serverNow = readServerTimeMs(raw) ?? localNow;
+          setServerTime({ serverTimeMs: serverNow, localTimeMs: localNow });
           setAuctions(raw as Auction[]);
           return;
         }
@@ -73,6 +109,8 @@ export function useAuctions() {
         // Indexer unreachable — fall through to on-chain
       }
       const all = await getAllAuctions();
+      const localNow = Date.now();
+      setServerTime({ serverTimeMs: localNow, localTimeMs: localNow });
       setAuctions(all);
     } catch (err: unknown) {
       setError(getReadableErrorMessage(err, "Failed to load auctions"));
@@ -85,7 +123,16 @@ export function useAuctions() {
     refresh();
   }, [refresh]);
 
-  return { auctions, isLoading, error, refresh };
+  /**
+   * Returns the current server time in ms, derived from the last fetch
+   * anchor. Falls back to the local clock before the first fetch resolves.
+   */
+  const getServerNowMs = useCallback((): number => {
+    if (!serverTime) return Date.now();
+    return serverTime.serverTimeMs + (Date.now() - serverTime.localTimeMs);
+  }, [serverTime]);
+
+  return { auctions, isLoading, error, refresh, serverTime, getServerNowMs };
 }
 
 // ── useArtistAuctions ────────────────────────────────────────
@@ -461,4 +508,59 @@ export function useAuctionsWithReconciliation() {
     resolveMutation: recon.resolveMutation,
     rejectMutation: recon.rejectMutation,
   };
+}
+
+// ── useAuctionCountdown (Issue #1244) ────────────────────────
+//
+// Derives a countdown from server time rather than the local clock, so it
+// stays accurate after tab suspension. Returns the remaining milliseconds
+// and a coarse phase ("active" | "ending" | "ended") that only changes at
+// meaningful thresholds — callers should announce phase transitions, not
+// every tick.
+
+export type AuctionCountdownPhase = "active" | "ending" | "ended";
+
+/** Threshold (ms) at which an auction is considered "ending soon". */
+export const AUCTION_ENDING_SOON_MS = 60_000;
+
+export function useAuctionCountdown(
+  endTimeMs: number | null | undefined,
+  getServerNowMs: () => number,
+  tickMs: number = 1_000
+) {
+  const [nowMs, setNowMs] = useState<number>(() => getServerNowMs());
+
+  useEffect(() => {
+    if (endTimeMs == null) return;
+    // Re-sync immediately on mount/resume so a suspended tab catches up.
+    setNowMs(getServerNowMs());
+    const id = setInterval(() => setNowMs(getServerNowMs()), tickMs);
+    const onVisible = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        setNowMs(getServerNowMs());
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisible);
+    }
+    return () => {
+      clearInterval(id);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisible);
+      }
+    };
+  }, [endTimeMs, getServerNowMs, tickMs]);
+
+  const remainingMs = useMemo(() => {
+    if (endTimeMs == null) return 0;
+    return Math.max(0, endTimeMs - nowMs);
+  }, [endTimeMs, nowMs]);
+
+  const phase: AuctionCountdownPhase = useMemo(() => {
+    if (endTimeMs == null || remainingMs <= 0) return "ended";
+    if (remainingMs <= AUCTION_ENDING_SOON_MS) return "ending";
+    return "active";
+  }, [endTimeMs, remainingMs]);
+
+  return { remainingMs, phase };
 }

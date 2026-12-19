@@ -227,3 +227,86 @@ describe("NotificationCenter — empty state", () => {
     expect(screen.queryByTestId("notification-badge")).not.toBeInTheDocument();
   });
 });
+
+// ── Notification permission copy & states (Issue #1247) ───────────────────────
+
+describe("NotificationCenter — permission copy states", () => {
+  const originalNotification = (globalThis as { Notification?: unknown }).Notification;
+
+  afterEach(() => {
+    if (originalNotification === undefined) {
+      delete (globalThis as { Notification?: unknown }).Notification;
+    } else {
+      Object.defineProperty(globalThis, "Notification", {
+        value: originalNotification,
+        configurable: true,
+        writable: true,
+      });
+    }
+    window.localStorage.clear();
+  });
+
+  it("shows transparent purpose copy and prompt actions before granting permission", () => {
+    Object.defineProperty(window, "Notification", {
+      value: {
+        permission: "default",
+        requestPermission: jest.fn().mockResolvedValue("granted"),
+      },
+      configurable: true,
+      writable: true,
+    });
+
+    render(<NotificationCenter />);
+    openPanel();
+    fireEvent.click(screen.getByTestId("notification-prefs-toggle"));
+
+    const card = screen.getByTestId("notification-permission-card");
+    expect(card).toHaveAttribute("data-permission-state", "prompt");
+    expect(within(card).getByText(/watched auction is ending/i)).toBeInTheDocument();
+    expect(screen.getByTestId("notification-permission-enable-btn")).toBeInTheDocument();
+    expect(screen.getByTestId("notification-permission-later-btn")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("notification-permission-later-btn"));
+    expect(screen.getByTestId("notification-permission-card")).toHaveAttribute(
+      "data-permission-state",
+      "later"
+    );
+  });
+
+  it("shows site-settings instructions, settings link, and in-app alternative when denied", () => {
+    Object.defineProperty(window, "Notification", {
+      value: {
+        permission: "denied",
+        requestPermission: jest.fn(),
+      },
+      configurable: true,
+      writable: true,
+    });
+
+    render(<NotificationCenter />);
+    openPanel();
+    fireEvent.click(screen.getByTestId("notification-prefs-toggle"));
+
+    const card = screen.getByTestId("notification-permission-card");
+    expect(card).toHaveAttribute("data-permission-state", "denied");
+    expect(within(card).getByText(/site settings/i)).toBeInTheDocument();
+    expect(within(card).getByText(/in-app notifications are still active/i)).toBeInTheDocument();
+    expect(screen.getByTestId("notification-settings-link")).toHaveAttribute(
+      "href",
+      "/settings#notifications"
+    );
+  });
+
+  it("shows usable in-app alternative when browser notifications are unsupported", () => {
+    delete (globalThis as { Notification?: unknown }).Notification;
+
+    render(<NotificationCenter />);
+    openPanel();
+    fireEvent.click(screen.getByTestId("notification-prefs-toggle"));
+
+    const card = screen.getByTestId("notification-permission-card");
+    expect(card).toHaveAttribute("data-permission-state", "unsupported");
+    expect(within(card).getByText(/in-app notifications still work/i)).toBeInTheDocument();
+    expect(screen.getByTestId("notification-settings-link")).toBeInTheDocument();
+  });
+});

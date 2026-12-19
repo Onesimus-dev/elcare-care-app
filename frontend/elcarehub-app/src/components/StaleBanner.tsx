@@ -76,6 +76,29 @@ const STATUS_COPY: Record<
   },
 };
 
+// Standardized transaction lookup copy (Issue #1243). Transaction views must
+// never present a stale, unavailable, or reorged result as final.
+const TX_STATUS_COPY: Record<
+  Exclude<IndexerFreshnessStatus, "healthy">,
+  { label: string; defaultMessage: string }
+> = {
+  lagging: {
+    label: "Transaction status may be stale",
+    defaultMessage:
+      "The indexer is behind, so this transaction's status may be outdated. Refresh before treating it as final.",
+  },
+  unavailable: {
+    label: "Transaction status unavailable",
+    defaultMessage:
+      "The indexer is unreachable right now, so this transaction's status cannot be confirmed. Verify on-chain before relying on it.",
+  },
+  critical_reorg: {
+    label: "Transaction may have been reorged",
+    defaultMessage:
+      "A chain reorganization was detected. This transaction's confirmations may be reverted — do not treat it as final until this clears.",
+  },
+};
+
 export function StaleBanner({
   freshness,
   resourceType = "default",
@@ -100,7 +123,8 @@ export function StaleBanner({
     if (status !== "critical_reorg" && dismissed) return null;
     if (status === "healthy") return null;
 
-    const copy = STATUS_COPY[status];
+    const isTxView = resourceType === "tx" || Boolean(verifyHref);
+    const copy = (isTxView ? TX_STATUS_COPY : STATUS_COPY)[status];
     const isUrgent = status === "critical_reorg" || status === "unavailable";
     const ageSeconds = freshness
       ? Math.round((Date.now() - freshness.fetchedAt) / 1000)
@@ -108,9 +132,13 @@ export function StaleBanner({
 
     const message =
       status === "critical_reorg" && reorg
-        ? `A chain reorganization (depth ${reorg.depth}) was detected${
-            reorg.message ? `: ${reorg.message}` : ""
-          }. Recent confirmations may be reverted — do not treat recent activity as final until this clears.`
+        ? isTxView
+          ? `A chain reorganization (depth ${reorg.depth}) was detected${
+              reorg.message ? `: ${reorg.message}` : ""
+            }. This transaction's confirmations may be reverted — do not treat it as final until this clears.`
+          : `A chain reorganization (depth ${reorg.depth}) was detected${
+              reorg.message ? `: ${reorg.message}` : ""
+            }. Recent confirmations may be reverted — do not treat recent activity as final until this clears.`
         : status === "lagging" && ageSeconds !== null
         ? `${copy.defaultMessage} Data is ${ageSeconds}s old.`
         : copy.defaultMessage;
@@ -185,6 +213,7 @@ export function StaleBanner({
   if (dismissed) return null;
   if (!stale && !sseDown) return null;
 
+  const isTxView = resourceType === "tx" || Boolean(verifyHref);
   const ageSeconds = freshness
     ? Math.round((Date.now() - freshness.fetchedAt) / 1000)
     : null;
@@ -202,7 +231,13 @@ export function StaleBanner({
       )}
 
       <span className="flex-1">
-        {sseDown && !stale
+        {isTxView
+          ? sseDown && !stale
+            ? "Live updates are disconnected. This transaction's status may be outdated — refresh before treating it as final."
+            : ageSeconds !== null
+            ? `Transaction status may be stale. Data is ${ageSeconds}s old — refresh before treating it as final.`
+            : "Transaction status may be stale. Refresh before treating it as final."
+          : sseDown && !stale
           ? "Live updates are disconnected. Data may be outdated."
           : ageSeconds !== null
           ? `Data is ${ageSeconds}s old. Refresh before taking action.`

@@ -116,3 +116,53 @@ export function getSyncLagLedgers(
   const lag = snapshot?.checks?.sync_lag?.lagLedgers;
   return typeof lag === "number" && lag >= 0 ? lag : null;
 }
+
+// ─────────────────────────────────────────────────────────────
+// Transaction lookup refresh policy (Issue #1243)
+//
+// Transaction lookups should poll at a cadence that reflects how fresh
+// the indexer's data actually is, rather than a single hard-coded
+// interval. When the indexer is healthy and caught up we can poll
+// aggressively; when it is lagging or degraded we back off so we don't
+// hammer it while it catches up; when it is down we poll slowly and let
+// the UI surface a stale/unavailable state.
+// ─────────────────────────────────────────────────────────────
+
+/** Polling cadence (ms) for transaction lookups when the indexer is healthy. */
+export const TX_REFRESH_OK_MS = 4_000;
+/** Polling cadence (ms) when the indexer is degraded or lagging. */
+export const TX_REFRESH_DEGRADED_MS = 10_000;
+/** Polling cadence (ms) when the indexer is unreachable/down. */
+export const TX_REFRESH_DOWN_MS = 20_000;
+/** Polling cadence (ms) when no health snapshot is available yet. */
+export const TX_REFRESH_UNKNOWN_MS = 10_000;
+
+/** Ledger lag above which we treat the indexer as lagging even if "ok". */
+export const TX_REFRESH_LAG_THRESHOLD_LEDGERS = 5;
+
+/**
+ * Maps an indexer health snapshot (and its sync lag) to the recommended
+ * polling interval for transaction lookups.
+ *
+ * - `null` snapshot (health unknown/unreachable) → slow-ish default
+ * - `"down"` → slowest cadence
+ * - `"degraded"` or lag above threshold → backed-off cadence
+ * - `"ok"` and caught up → fastest cadence
+ */
+export function getTxRefreshIntervalMs(
+  snapshot: IndexerHealthSnapshot | null
+): number {
+  if (!snapshot) return TX_REFRESH_UNKNOWN_MS;
+
+  if (snapshot.status === "down") return TX_REFRESH_DOWN_MS;
+
+  const lag = getSyncLagLedgers(snapshot);
+  if (
+    snapshot.status === "degraded" ||
+    (lag !== null && lag > TX_REFRESH_LAG_THRESHOLD_LEDGERS)
+  ) {
+    return TX_REFRESH_DEGRADED_MS;
+  }
+
+  return TX_REFRESH_OK_MS;
+}

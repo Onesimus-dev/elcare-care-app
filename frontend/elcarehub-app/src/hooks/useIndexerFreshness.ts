@@ -71,6 +71,17 @@ const DEFAULT_HEALTH_POLL_MS = 20_000;
 // is still being established.
 const SSE_DISCONNECT_GRACE_MS = 5_000;
 
+// Recommended consumer refresh intervals per freshness classification.
+// Aligned with the indexer freshness behavior: healthy data can be polled
+// slowly, degraded/lagging data faster, and unavailable/reorged data fastest
+// so callers converge as soon as the indexer recovers.
+export const FRESHNESS_REFRESH_INTERVALS_MS: Record<IndexerFreshnessStatus, number> = {
+  healthy: 30_000,
+  lagging: 10_000,
+  unavailable: 5_000,
+  critical_reorg: 5_000,
+};
+
 export interface UseIndexerFreshnessOptions {
   /** Which per-resource stale threshold to apply. Defaults to "default". */
   resourceType?: keyof typeof STALE_THRESHOLDS_MS;
@@ -91,6 +102,15 @@ export interface UseIndexerFreshnessResult {
   status: IndexerFreshnessStatus;
   freshness: FreshnessMetadata;
   isStale: boolean;
+  /** True when the indexer state cannot be trusted to present chain data as
+   *  final (critical reorg active, indexer unavailable, or the snapshot is
+   *  stale). Consumers such as transaction lookup must not render a
+   *  "confirmed"/success state as final while this is true. */
+  isFinalityUncertain: boolean;
+  /** Recommended polling interval (ms) for consumers that re-fetch their own
+   *  resource data, derived from the current freshness classification and
+   *  aligned with the existing indexer freshness behavior. */
+  refreshIntervalMs: number;
   sseConnected: boolean;
   health: IndexerHealthSnapshot | null;
   /** Set when the health check itself failed (network/timeout), distinct
@@ -281,10 +301,20 @@ export function useIndexerFreshness(
     status = "healthy";
   }
 
+  // Finality is uncertain whenever the indexer cannot be trusted to reflect
+  // current chain state: critical reorg, unavailable indexer, or a stale
+  // snapshot. Callers must not present success as final in these states.
+  const isFinalityUncertain =
+    status === "critical_reorg" || status === "unavailable" || isStale;
+
+  const refreshIntervalMs = FRESHNESS_REFRESH_INTERVALS_MS[status];
+
   return {
     status,
     freshness,
     isStale,
+    isFinalityUncertain,
+    refreshIntervalMs,
     sseConnected,
     health,
     healthCheckFailed,

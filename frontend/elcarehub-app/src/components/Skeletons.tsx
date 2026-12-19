@@ -8,12 +8,19 @@
 // and AuctionCardGridSkeleton below) so screen-reader users get one
 // consistent "loading" announcement per page rather than N per card.
 //
-// Issue 1230: pulse animation is gated behind `motion-safe:` so users who
-// prefer reduced motion get static skeleton blocks. The loading state stays
-// perceivable via the role="status" wrapper and the visible gray placeholders.
+// Issue 1236 (Loading Skeleton Budget): skeletons are reserved for stable
+// layout regions only (card grids, route shells). Content-shaped skeletons
+// that implied misleading progress (e.g. fake price/bid rows) have been
+// simplified to neutral blocks, and every wrapper exposes exactly one
+// polite role="status" announcement so assistive technology is never
+// flooded with rapid skeleton updates.
 // ─────────────────────────────────────────────────────────────
 
 // ── Single card skeletons ─────────────────────────────────────────────────────
+//
+// Budget: a card skeleton only reserves the stable outer geometry (image
+// aspect ratio + card frame). Inner content is a single neutral block so we
+// never imply specific content (prices, bids, titles) that may not match.
 
 export function ListingCardSkeleton() {
   return (
@@ -26,21 +33,9 @@ export function ListingCardSkeleton() {
       {/* Image placeholder — aspect-square matches the real ListingCard */}
       <div className="aspect-square bg-gray-100" />
 
-      {/* Info placeholder — mirrors ListingCard info section heights */}
-      <div className="flex flex-1 flex-col p-4 space-y-3">
-        {/* Title */}
-        <div className="h-4 w-3/4 rounded bg-gray-100" />
-        {/* Artist address */}
-        <div className="h-3 w-1/2 rounded bg-gray-100" />
-        {/* Description line */}
-        <div className="mt-3 space-y-1">
-          <div className="h-3 w-2/3 rounded bg-gray-100" />
-        </div>
-        {/* Price + Buy button row */}
-        <div className="mt-4 flex items-center justify-between">
-          <div className="h-6 w-24 rounded bg-gray-100" />
-          <div className="h-9 w-24 rounded-lg bg-gray-100" />
-        </div>
+      {/* Neutral info placeholder — reserves the info section height only */}
+      <div className="flex flex-1 flex-col p-4">
+        <div className="h-16 w-full rounded bg-gray-100" />
       </div>
     </div>
   );
@@ -55,17 +50,9 @@ export function AuctionCardSkeleton() {
       {/* Image placeholder — aspect-square matches real AuctionCard */}
       <div className="aspect-square bg-gray-100" />
 
-      {/* Info placeholder */}
-      <div className="p-4 space-y-3">
-        {/* Title */}
-        <div className="h-4 w-3/4 rounded bg-gray-100" />
-        {/* Bid + time row */}
-        <div className="flex items-center justify-between">
-          <div className="h-4 w-28 rounded bg-gray-100" />
-          <div className="h-3 w-20 rounded bg-gray-100" />
-        </div>
-        {/* Reserve price */}
-        <div className="h-3 w-32 rounded bg-gray-100" />
+      {/* Neutral info placeholder — reserves the info section height only */}
+      <div className="p-4">
+        <div className="h-14 w-full rounded bg-gray-100" />
       </div>
     </div>
   );
@@ -145,6 +132,65 @@ export function AuctionCardGridSkeleton({
       {Array.from({ length: count }).map((_, i) => (
         <AuctionCardSkeleton key={i} />
       ))}
+    </div>
+  );
+}
+
+// ── Route-level loading shell ─────────────────────────────────────────────────
+//
+// Issue 1236: a single shared shell for route-level loading states. It
+// reserves the stable header + grid geometry so the loaded page does not
+// shift, and exposes exactly one polite role="status" announcement for the
+// whole route (no per-cell announcements, no rapid updates).
+
+interface RouteLoadingShellProps {
+  /** Accessible loading label. Defaults to "Loading…". */
+  label?: string;
+  /** Number of skeleton cards to reserve in the grid. */
+  count?: number;
+  /** Grid variant to reserve geometry for. */
+  variant?: "listing" | "auction";
+  /** Optional extra class names for the outer shell. */
+  className?: string;
+}
+
+export function RouteLoadingShell({
+  label = "Loading…",
+  count,
+  variant = "listing",
+  className = "",
+}: RouteLoadingShellProps) {
+  const gridClass =
+    variant === "auction"
+      ? "grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+      : "grid gap-6 sm:grid-cols-2 lg:grid-cols-3";
+  const resolvedCount = count ?? (variant === "auction" ? 8 : 12);
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-label={label}
+      className={`w-full ${className}`}
+    >
+      <span className="sr-only">{label}</span>
+
+      {/* Stable header region — reserves the page heading height */}
+      <div aria-hidden="true" className="mb-6 space-y-3 animate-pulse">
+        <div className="h-8 w-56 rounded bg-gray-100" />
+        <div className="h-4 w-80 max-w-full rounded bg-gray-100" />
+      </div>
+
+      {/* Stable grid region — matches the loaded grid geometry */}
+      <div aria-hidden="true" className={gridClass}>
+        {Array.from({ length: resolvedCount }).map((_, i) =>
+          variant === "auction" ? (
+            <AuctionCardSkeleton key={i} />
+          ) : (
+            <ListingCardSkeleton key={i} />
+          ),
+        )}
+      </div>
     </div>
   );
 }

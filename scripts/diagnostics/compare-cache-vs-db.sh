@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# compare-cache-vs-db.sh — READ-ONLY stale-cache diagnostic (Issue #1060)
+# compare-cache-vs-db.sh — READ-ONLY stale-cache diagnostic (Issue #1060, #1218)
 #
 # Compares the Redis-cached response for one listing or auction against the
 # PostgreSQL row. Only the identifier, status, updatedAtLedger, and updatedAt
 # are compared.
+#
+# This script is the evidence-preserving verification step of the cache
+# invalidation incident checklist. Run it BEFORE any broad invalidation so the
+# incident record captures the cache key, TTL, sync ledger, and both rows.
+# See docs/runbooks/stale-cache-diagnostic.md for the full investigation flow,
+# the Redis key patterns, and the resynchronization sequence.
 #
 # READ-ONLY GUARANTEES
 #   Redis:      only GET, TTL, and EXISTS are issued.
@@ -22,6 +28,12 @@
 #   scripts/diagnostics/compare-cache-vs-db.sh auction 7
 #
 # Exit codes: 0 = match or no cache entry, 1 = mismatch (stale), 2 = usage/tool error
+#
+# References:
+#   Runbook:     docs/runbooks/stale-cache-diagnostic.md
+#   Key registry: docs/runbooks/stale-cache-diagnostic.md#redis-key-patterns
+#   Tests:       indexer/src/__tests__/cache-invalidation.test.ts
+=======
 
 set -euo pipefail
 
@@ -43,6 +55,7 @@ done
 
 # Exact key written by cacheMiddleware for a query-string-free detail request,
 # and the same key the poller invalidates (indexer/src/poller.ts).
+# Key registry: docs/runbooks/stale-cache-diagnostic.md#redis-key-patterns
 CACHE_KEY="cache:/${PATH_SEG}/${ID}"
 
 # ── Redis (read-only) ─────────────────────────────────────────────────────────
@@ -78,7 +91,19 @@ printf '%-8s %s\n' postgres "$(tr '\t' ' ' <<<"${DB_ROW:-<row not found>}")"
 
 if [[ "$CACHE_ROW" == "$DB_ROW" ]]; then
   echo "RESULT: MATCH"
+  echo "CLASSIFICATION: cache and database agree. If the API still shows incorrect state, suspect RPC delay or a stale database projection upstream of this row."
   exit 0
 fi
-echo "RESULT: MISMATCH. The cache is stale for up to ${TTL}s more. See docs/runbooks/stale-cache-diagnostic.md step 4."
+
+# Mismatch: distinguish stale cache from stale database projection / RPC delay.
+CACHE_LEDGER=$(cut -f3 <<<"$CACHE_ROW")
+DB_LEDGER=$(cut -f3 <<<"${DB_ROW:-}")
+echo "RESULT: MISMATCH"
+if [[ -n "$DB_LEDGER" && -n "$SYNC_LEDGER" && "$DB_LEDGER" =~ ^[0-9]+$ && "$SYNC_LEDGER" =~ ^[0-9]+$ && "$DB_LEDGER" -lt "$SYNC_LEDGER" ]]; then
+  echo "CLASSIFICATION: stale database projection (db updatedAtLedger=${DB_LEDGER} < sync_last_ledger=${SYNC_LEDGER}). Do not invalidate the cache; wait for the indexer to catch up or resync per the runbook."
+elif [[ -n "$CACHE_LEDGER" && -n "$DB_LEDGER" && "$CACHE_LEDGER" =~ ^[0-9]+$ && "$DB_LEDGER" =~ ^[0-9]+$ && "$CACHE_LEDGER" -lt "$DB_LEDGER" ]]; then
+  echo "CLASSIFICATION: stale cache (cache updatedAtLedger=${CACHE_LEDGER} < db updatedAtLedger=${DB_LEDGER}). Cache is stale for up to ${TTL}s more. See docs/runbooks/stale-cache-diagnostic.md step 4."
+else
+  echo "CLASSIFICATION: indeterminate mismatch (cache updatedAtLedger=${CACHE_LEDGER:-unknown}, db updatedAtLedger=${DB_LEDGER:-unknown}, sync_last_ledger=${SYNC_LEDGER:-unknown}). Check for RPC delay before invalidating; see docs/runbooks/stale-cache-diagnostic.md."
+fi
 exit 1

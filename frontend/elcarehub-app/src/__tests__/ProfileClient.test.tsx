@@ -130,7 +130,7 @@ describe("ProfileClient", () => {
 
       await waitFor(() => {
         expect(screen.getByText("Total Royalties Earned")).toBeInTheDocument();
-        expect(screen.getByText(/5000000/)).toBeInTheDocument();
+        expect(screen.getByText(/5,000,000 XLM/)).toBeInTheDocument();
         expect(screen.getByText("3")).toBeInTheDocument(); // payout count
       });
     });

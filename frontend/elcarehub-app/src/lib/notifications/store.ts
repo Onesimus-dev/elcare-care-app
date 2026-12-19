@@ -7,6 +7,21 @@ import type { CareReminder, ScheduleReminderRequest, ReceiptUpdateRequest, Notif
 // In-memory store for reminders. In production this would be backed by
 // PostgreSQL or Redis, but for the feature branch we keep it in-process
 // so the scheduler and API routes can share state without extra deps.
+//
+// Storage & privacy behavior:
+// - This store is process-local (server memory only). It is NOT persisted to
+//   browser storage (localStorage/sessionStorage) and is lost on process
+//   restart. It is never written to the client.
+// - Reminders are keyed by `userId`, not by wallet address. No reminder is
+//   bound to, or inferred to belong to, a wallet; a disconnected wallet does
+//   not change reminder ownership or visibility.
+// - Client-side notification read/preference state (e.g. dismissed/read
+//   flags) is handled by the watchlist/notification localStorage model, which
+//   is scoped per browser and wallet-bound only while that wallet is
+//   connected. On logout or wallet change, that local state is cleared and
+//   never re-attributed to a wallet that is no longer connected.
+// - Cross-tab synchronization of client notification state is handled by the
+//   watchlist/notification storage layer (storage events), not by this store.
 const reminders = new Map<string, CareReminder>();
 const userIndex = new Map<string, Set<string>>();
 

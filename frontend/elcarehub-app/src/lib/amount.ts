@@ -233,57 +233,185 @@ export function validateAmountInput(
 
 // ── Locale-aware display formatting ─────────────────────────────────────────
 
-export interface FormatOptions {
+export type DustDisplayMode = "threshold" | "exact";
+
+export interface DecimalFormatOptions {
+  /** Max fractional digits shown. Default: full precision (strips trailing zeros). */
+  maxFractionDigits?: number;
+  /** Locale for grouping and decimal separator. Default: "en-US" */
+  locale?: string;
+  /**
+   * How to display non-zero values smaller than 10^(-maxFractionDigits):
+   *  - "threshold" (default): renders explicit dust indicator (e.g. "< 0.01")
+   *  - "exact": keeps full fractional precision so non-zero dust never rounds to 0
+   */
+  dustMode?: DustDisplayMode;
+}
+
+export interface FormatOptions extends DecimalFormatOptions {
   /** Include asset symbol suffix, e.g. "1.55 XLM". Default: true */
   showSymbol?: boolean;
-  /** Max fractional digits shown. Default: strips trailing zeros naturally */
-  maxFractionDigits?: number;
-  /** Locale for Intl.NumberFormat. Default: "en-US" */
-  locale?: string;
+}
+
+interface LocaleFormatMeta {
+  integerFormatter: Intl.NumberFormat;
+  decimal: string;
+  minusSign: string;
+}
+
+const MAX_LOCALE_CACHE_SIZE = 32;
+const localeMetaCache = new Map<string, LocaleFormatMeta>();
+
+function getLocaleFormatMeta(locale: string): LocaleFormatMeta {
+  const cached = localeMetaCache.get(locale);
+  if (cached) return cached;
+
+  const integerFormatter = new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 0,
+  });
+  const sampleParts = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).formatToParts(-1.1);
+
+  const decimal = sampleParts.find((p) => p.type === "decimal")?.value ?? ".";
+  const minusSign = sampleParts.find((p) => p.type === "minusSign")?.value ?? "-";
+  const meta: LocaleFormatMeta = { integerFormatter, decimal, minusSign };
+
+  if (localeMetaCache.size >= MAX_LOCALE_CACHE_SIZE) {
+    const oldestKey = localeMetaCache.keys().next().value;
+    if (oldestKey !== undefined) localeMetaCache.delete(oldestKey);
+  }
+  localeMetaCache.set(locale, meta);
+  return meta;
+}
+
+/**
+ * Format an exact plain decimal string (e.g. from `baseToDecimalString`) using
+ * pure BigInt + string arithmetic so precision is never lost across the full
+ * Stellar `i128` range, and non-zero dust never silently rounds to `"0"`.
+ *
+ * Complexity: O(D) time and O(D) space where D is the digit count (D <= 39 for i128).
+ */
+export function formatDecimalString(
+  decimalStr: string,
+  options: DecimalFormatOptions = {}
+): string {
+  const trimmed = decimalStr.trim();
+  if (!/^-?\d+(\.\d+)?$/.test(trimmed)) {
+    return decimalStr;
+  }
+
+  const { maxFractionDigits, locale = "en-US", dustMode = "threshold" } = options;
+  const meta = getLocaleFormatMeta(locale);
+
+  const isNegative = trimmed.startsWith("-");
+  const unsigned = isNegative ? trimmed.slice(1) : trimmed;
+  const [rawWhole, rawFrac = ""] = unsigned.split(".");
+
+  const wholeDigits = rawWhole.replace(/^0+/, "") || "0";
+  const fracDigits = rawFrac.replace(/0+$/, "");
+
+  // Exact zero — never emit "-0"
+  if (wholeDigits === "0" && fracDigits === "") {
+    return "0";
+  }
+
+  const maxFrac =
+    maxFractionDigits !== undefined
+      ? Math.max(0, Math.floor(maxFractionDigits))
+      : fracDigits.length;
+
+  const sign = isNegative ? meta.minusSign : "";
+
+  if (fracDigits.length <= maxFrac) {
+    const groupedWhole = meta.integerFormatter.format(BigInt(wholeDigits));
+    return fracDigits
+      ? `${sign}${groupedWhole}${meta.decimal}${fracDigits}`
+      : `${sign}${groupedWhole}`;
+  }
+
+  // Pure BigInt half-up rounding at `maxFrac` decimal places
+  const scale = 10n ** BigInt(maxFrac);
+  const keptFrac = fracDigits.slice(0, maxFrac);
+  const nextDigit = fracDigits.charCodeAt(maxFrac) - 48;
+  let scaled =
+    BigInt(wholeDigits) * scale + (keptFrac ? BigInt(keptFrac) : 0n);
+  if (nextDigit >= 5) {
+    scaled += 1n;
+  }
+
+  // Non-zero dust collapsed to zero at the requested precision
+  if (scaled === 0n) {
+    if (dustMode === "exact") {
+      const groupedWhole = meta.integerFormatter.format(BigInt(wholeDigits));
+      return `${sign}${groupedWhole}${meta.decimal}${fracDigits}`;
+    }
+    const threshold =
+      maxFrac === 0
+        ? "1"
+        : `0${meta.decimal}${"0".repeat(maxFrac - 1)}1`;
+    return isNegative
+      ? `> ${meta.minusSign}${threshold}`
+      : `< ${threshold}`;
+  }
+
+  const roundedWhole = scaled / scale;
+  const roundedFrac = scaled % scale;
+  const groupedWhole = meta.integerFormatter.format(roundedWhole);
+  const roundedFracStr =
+    maxFrac > 0
+      ? roundedFrac.toString().padStart(maxFrac, "0").replace(/0+$/, "")
+      : "";
+
+  return roundedFracStr
+    ? `${sign}${groupedWhole}${meta.decimal}${roundedFracStr}`
+    : `${sign}${groupedWhole}`;
 }
 
 /**
  * Format base units as a human-readable amount string with optional symbol.
  *
- * Uses Intl.NumberFormat for locale-aware grouping and rounding of the
- * display value; the actual base-unit conversion is bigint-based.
+ * Uses pure BigInt/string formatting with cached Intl.NumberFormat grouping so
+ * values across the entire `i128` range stay exact and non-zero dust never
+ * silently rounds to zero.
  *
  * @example
- * formatAmount(10_000_000n, xlmToken)                // "1 XLM"
- * formatAmount(1_555_000n, xlmToken, { locale: "de-DE" }) // "0,1555 XLM"
+ * formatAmount(10_000_000n, xlmToken)                       // "1 XLM"
+ * formatAmount(1_555_000n, xlmToken, { locale: "de-DE" })   // "0,1555 XLM"
+ * formatAmount(1n, xlmToken, { maxFractionDigits: 2 })      // "< 0.01 XLM"
  */
 export function formatAmount(
   base: bigint,
-  token: TokenConfig,
+  token: Pick<TokenConfig, "symbol" | "decimals">,
   options: FormatOptions = {}
 ): string {
-  const { showSymbol = true, maxFractionDigits, locale = "en-US" } = options;
+  const { showSymbol = true, maxFractionDigits, locale = "en-US", dustMode } = options;
 
   const decimalStr = baseToDecimalString(base, token.decimals);
-  const fractionDigits =
-    maxFractionDigits !== undefined ? maxFractionDigits : token.decimals;
-
-  const [wholePart = "0", fracPart = ""] = decimalStr.split(".");
-
-  // `Intl.NumberFormat` rounds through a JS `Number`, so a whole part beyond
-  // `Number.MAX_SAFE_INTEGER` would silently lose precision. Format the whole
-  // part as a BigInt (exact) and append the fractional digits separately.
-  if (!Number.isSafeInteger(Number(wholePart))) {
-    const groupedWhole = new Intl.NumberFormat(locale, {
-      maximumFractionDigits: 0,
-    }).format(BigInt(wholePart));
-    const frac = fracPart.slice(0, fractionDigits).replace(/0+$/, "");
-    const formatted = frac ? `${groupedWhole}.${frac}` : groupedWhole;
-    return showSymbol ? `${formatted} ${token.symbol}` : formatted;
-  }
-
-  const num = Number(decimalStr);
-  const formatted = new Intl.NumberFormat(locale, {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: fractionDigits,
-  }).format(num);
+  const formatted = formatDecimalString(decimalStr, {
+    maxFractionDigits:
+      maxFractionDigits !== undefined ? maxFractionDigits : token.decimals,
+    locale,
+    dustMode,
+  });
 
   return showSymbol ? `${formatted} ${token.symbol}` : formatted;
+}
+
+/**
+ * Format base units using an optional resolved `TokenConfig` and explicit
+ * fallback symbol (never silently mislabeling an unknown token contract as XLM).
+ */
+export function formatTokenAmount(
+  base: bigint,
+  tokenConfig: Pick<TokenConfig, "symbol" | "decimals"> | undefined,
+  options: FormatOptions & { fallbackSymbol?: string; fallbackDecimals?: number } = {}
+): string {
+  const { fallbackSymbol = "XLM", fallbackDecimals = 7, ...formatOpts } = options;
+  const symbol = tokenConfig?.symbol ?? fallbackSymbol;
+  const decimals = tokenConfig?.decimals ?? fallbackDecimals;
+  return formatAmount(base, { symbol, decimals }, formatOpts);
 }
 
 // ── Basis point helpers ─────────────────────────────────────────────────────

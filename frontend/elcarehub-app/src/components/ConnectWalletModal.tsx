@@ -362,12 +362,12 @@ export function ConnectWalletModal({ isOpen, onClose }: ConnectWalletModalProps)
 
           {/* Header */}
           <div className="flex items-center justify-between p-6 pb-0">
-            <h2
+            <h1
               id={titleId}
               className="font-display text-2xl font-bold text-midnight-900"
             >
               Connect <span className="text-brand-500">Wallet</span>
-            </h2>
+            </h1>
             <button
               type="button"
               onClick={handleClose}
@@ -390,9 +390,9 @@ export function ConnectWalletModal({ isOpen, onClose }: ConnectWalletModalProps)
                 <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-mint-100 text-mint-600">
                   <CheckCircle2 size={32} aria-hidden="true" />
                 </div>
-                <h3 className="font-display font-bold text-midnight-900 text-xl">
+                <h2 className="font-display font-bold text-midnight-900 text-xl">
                   Connected!
-                </h3>
+                </h2>
                 <p className="mt-2 text-sm text-mint-800">
                   Your wallet is connected to ELCARE-HUB.
                 </p>
