@@ -9,6 +9,8 @@ import { useUserActivity } from "@/hooks/useUserActivity";
 import { useCreatorCollections } from "@/hooks/useLaunchpad";
 import { ListingCard } from "@/components/ListingCard";
 import { EditProfileModal } from "@/components/EditProfileModal";
+import { AdminConfirmationModal } from "@/components/AdminConfirmationModal";
+import { formatAssetDisplay } from "@/lib/format";
 import { getProfile, ArtistProfile } from "@/lib/artistProfile";
 import {
     History,
@@ -214,6 +216,8 @@ function ProfileContent({
 }: ProfileContentProps) {
     const visibleTabs = TABS.filter((t) => !t.ownOnly || isOwnProfile);
     const [selectedIds, setSelectedIds] = useState<number[]>([]);
+    const [showBatchCancelConfirm, setShowBatchCancelConfirm] = useState(false);
+    const [batchCancelWalletNote, setBatchCancelWalletNote] = useState<string | null>(null);
 
     const toggleSelection = (listingId: number) => {
         setSelectedIds((current) =>
@@ -223,11 +227,25 @@ function ProfileContent({
         );
     };
 
-    const handleBatchCancel = async () => {
+    const requestBatchCancel = () => {
         if (selectedIds.length === 0) return;
-        await cancelMany(selectedIds);
-        setSelectedIds([]);
-        await refreshListings();
+        setBatchCancelWalletNote(null);
+        setShowBatchCancelConfirm(true);
+    };
+
+    const confirmBatchCancel = async () => {
+        if (selectedIds.length === 0) return;
+        setBatchCancelWalletNote(null);
+        const ok = await cancelMany(selectedIds);
+        if (ok) {
+            setShowBatchCancelConfirm(false);
+            setSelectedIds([]);
+            await refreshListings();
+        } else {
+            setBatchCancelWalletNote(
+                "Wallet prompt was closed or the transaction did not confirm. Selected listings remain active on-chain."
+            );
+        }
     };
 
     const selectAllActive = () => {
@@ -361,7 +379,9 @@ function ProfileContent({
                         <div className="text-center">
                             <div className="flex items-center justify-center gap-2 text-terracotta-400 font-bold text-2xl mb-1">
                                 <CircleDollarSign size={20} />
-                                {royaltyStats?.totalEarned ? parseFloat(royaltyStats.totalEarned).toFixed(2) : "0"} XLM
+                                {royaltyStats?.totalEarned
+                                    ? formatAssetDisplay(String(royaltyStats.totalEarned), "XLM", { maxFractionDigits: 2 })
+                                    : "0 XLM"}
                             </div>
                             <p className="text-[10px] uppercase tracking-widest text-white/30 font-black">Royalties</p>
                         </div>
@@ -417,7 +437,7 @@ function ProfileContent({
                                             <div className="flex flex-wrap gap-2">
                                                 <button onClick={selectAllActive} className="rounded-xl bg-white/5 px-3 py-2 text-sm font-semibold text-white/70 hover:bg-white/10">Select all active</button>
                                                 <button onClick={clearSelection} className="rounded-xl bg-white/5 px-3 py-2 text-sm font-semibold text-white/70 hover:bg-white/10">Clear</button>
-                                                <button onClick={handleBatchCancel} disabled={isBatchCancelling} className="flex items-center gap-2 rounded-xl bg-terracotta-500/20 px-3 py-2 text-sm font-semibold text-terracotta-400 border border-terracotta-500/20 hover:bg-terracotta-500/30 disabled:opacity-50">
+                                                <button onClick={requestBatchCancel} disabled={isBatchCancelling} className="flex items-center gap-2 rounded-xl bg-terracotta-500/20 px-3 py-2 text-sm font-semibold text-terracotta-400 border border-terracotta-500/20 hover:bg-terracotta-500/30 disabled:opacity-50">
                                                     <XCircle size={16} />
                                                     Cancel selected
                                                 </button>
@@ -492,7 +512,9 @@ function ProfileContent({
                                     <div className="bg-midnight-900 rounded-3xl border border-white/5 p-6">
                                         <p className="text-white/40 text-xs uppercase tracking-widest mb-2">Total Royalties Earned</p>
                                         <p className="text-2xl font-bold text-terracotta-400">
-                                            {royaltyStats?.totalEarned ? parseFloat(royaltyStats.totalEarned).toFixed(4) : "0"} XLM
+                                            {royaltyStats?.totalEarned
+                                                ? formatAssetDisplay(String(royaltyStats.totalEarned), "XLM", { maxFractionDigits: 4 })
+                                                : "0 XLM"}
                                         </p>
                                     </div>
                                     <div className="bg-midnight-900 rounded-3xl border border-white/5 p-6">
@@ -545,6 +567,28 @@ function ProfileContent({
                     </>
                 )}
             </div>
+
+            <AdminConfirmationModal
+                isOpen={showBatchCancelConfirm}
+                onClose={() => {
+                    setShowBatchCancelConfirm(false);
+                    setBatchCancelWalletNote(null);
+                }}
+                onConfirm={confirmBatchCancel}
+                title={`Cancel ${selectedIds.length} Selected Listings`}
+                affectedResource={`${selectedIds.length} active listings (${selectedIds.map((id) => `#${id}`).join(", ")})`}
+                actionDescription={`Submit a batch cancellation transaction for ${selectedIds.length} active listings.`}
+                consequences={[
+                    "Once confirmed on the Stellar ledger, these listings are permanently cancelled and removed from the marketplace.",
+                    "Cancellation cannot be undone—you must create new listings to relist these artworks.",
+                    "Closing the wallet prompt keeps this confirmation open and leaves your listings active on-chain.",
+                ]}
+                confirmText="Cancel Listings"
+                cancelText="Keep Listings"
+                confirmVariant="danger"
+                isProcessing={isBatchCancelling}
+                walletStatusNote={batchCancelWalletNote}
+            />
         </div>
     );
 }

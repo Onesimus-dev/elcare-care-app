@@ -49,10 +49,36 @@ export function useServerClock(
   useEffect(() => {
     sync();
     const id = setInterval(sync, resyncIntervalMs);
-    return () => clearInterval(id);
+
+    // Timers are throttled/suspended in background tabs, so the offset can
+    // drift while hidden. Resync immediately when the tab becomes visible
+    // again so countdowns stay accurate after resume.
+    const handleVisibilityChange = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        sync();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+    }
+
+    return () => {
+      clearInterval(id);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
+    };
   }, [sync, resyncIntervalMs]);
 
   const getServerNow = useCallback(() => Date.now() + offsetRef.current, []);
+
+  // Re-evaluate staleness on each render (and on a coarse tick) so consumers
+  // observe `isSynced` flipping to false when samples go stale.
+  const [, setStaleTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setStaleTick((t) => t + 1), resyncIntervalMs);
+    return () => clearInterval(id);
+  }, [resyncIntervalMs]);
 
   const isSynced =
     lastSyncedAt !== null && Date.now() - lastSyncedAt < STALE_AFTER_MS;

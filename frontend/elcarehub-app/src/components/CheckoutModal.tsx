@@ -161,7 +161,12 @@ export function CheckoutModal({
         setSelectedToken(defaultToken);
 
         const feeBps = await getProtocolFee();
-        const p = calculateSettlementPreview(listing, feeBps, defaultToken?.symbol ?? "XLM");
+        const p = calculateSettlementPreview(
+          listing,
+          feeBps,
+          defaultToken?.symbol ?? "XLM",
+          defaultToken?.decimals ?? 7
+        );
         setPreview(p);
         setPreviewError(null);
       } catch (err) {
@@ -178,7 +183,7 @@ export function CheckoutModal({
       if (!preview) return;
       try {
         const feeBps = await getProtocolFee();
-        const p = calculateSettlementPreview(listing, feeBps, token.symbol);
+        const p = calculateSettlementPreview(listing, feeBps, token.symbol, token.decimals);
         setPreview(p);
       } catch {
         // non-fatal — keep old preview
@@ -205,7 +210,12 @@ export function CheckoutModal({
         if (freshListing) {
           try {
             const feeBps = await getProtocolFee();
-            const updated = calculateSettlementPreview(freshListing, feeBps, selectedToken.symbol);
+            const updated = calculateSettlementPreview(
+            freshListing,
+            feeBps,
+            selectedToken.symbol,
+            selectedToken.decimals
+          );
             setPreview(updated);
           } catch {
             // keep old preview visible alongside the conflict message

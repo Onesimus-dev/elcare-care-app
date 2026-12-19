@@ -234,6 +234,49 @@ npm run build
 > approvals for the HTTP API, SSE streams, and on-chain event schemas.
 > Post-deploy CORS checks are in [CORS Configuration Validation](cors-validation.md).
 
+### Post-Deploy Smoke Route Matrix
+
+Every deployment must be verified against the single frontend + indexer smoke
+route matrix in [DEPLOYMENT.md](../../DEPLOYMENT.md#post-deploy-smoke-route-matrix).
+The matrix covers public reads (listings, auction detail, collection detail),
+indexer health (`/health`, `/readyz`), OpenAPI, sitemap/robots, and transaction
+lookup, and states the expected status code, identity fields (contract ID,
+network, indexer version), and authentication requirements for each route.
+
+Run it manually by following the table row by row, or scripted:
+
+```bash
+# Full smoke route matrix against a deployed environment
+bash scripts/smoke-test.sh
+
+# Health gate (liveness, readiness, version/identity headers) before cutover
+bash scripts/deploy/health-gate.sh
+```
+
+A non-zero exit from either script blocks promotion. Record the run output with
+the release ticket.
+
+### Observability Ownership and Dashboard Labels
+
+- **Alert ownership:** Every production alert must have a named domain owner
+  and a runbook link. The ownership table (domain owner, severity, runbook,
+  first diagnostic query, expected escalation time, safe suppression
+  conditions) is maintained alongside the Grafana alert JSON and the
+  observability documentation. No production alert may be deployed without an
+  owner or runbook link.
+- **Suppression:** Alert suppression is only permitted with a named incident or
+  a scheduled maintenance window; ad-hoc silencing is not allowed.
+- **Dashboard labels:** Grafana dashboards must use the documented stable
+  labels (`deployment`, `network`, `contract`, `indexer`) and the documented
+  instance variable so a panel can filter to one indexer instance or all
+  instances without changing queries. Avoid unbounded label dimensions.
+- **Cache invalidation incidents:** For stale-while-reorg or suspected stale
+  marketplace state, follow the stale-cache diagnostic runbook and the cache
+  invalidation incident checklist (signals, invalidation scope, Redis key
+  patterns, database confirmation, evidence-preserving verification before
+  broad invalidation, and resynchronization sequence).
+=======
+
 ElcareHub uses a multi-component versioning scheme. Each component (contracts, indexer, frontend, event schema, database migrations) has an independent version number tracked in `versions.toml` at the repository root.
 
 ### Version Source of Truth

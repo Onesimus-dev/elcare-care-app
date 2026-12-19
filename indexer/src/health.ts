@@ -68,6 +68,12 @@ export interface HealthCheckResult {
 export interface AggregateHealth {
   /** Overall system status — worst of all individual checks. */
   status: CheckStatus;
+  /** Stable service identity for smoke-test / health-gate validation. */
+  service: string;
+  /** Stellar network the indexer is configured against (e.g. "testnet"). */
+  network: string;
+  /** Configured contract ID the indexer is tracking (null when unset). */
+  contractId: string | null;
   checks: Record<string, HealthCheckResult>;
   /** Unix timestamp (ms) when this snapshot was taken. */
   timestamp: number;
@@ -86,6 +92,23 @@ export interface AggregateHealth {
     gitSha: string;
     buildTime: string;
   };
+}
+
+/** Stable service name exposed on health/readiness responses. */
+export const SERVICE_NAME = 'indexer';
+
+/** Resolve the configured Stellar network name for identity validation. */
+export function getNetworkIdentity(): string {
+  return (
+    process.env.STELLAR_NETWORK ||
+    process.env.NETWORK ||
+    (process.env.STELLAR_RPC_URL?.includes('mainnet') ? 'mainnet' : 'testnet')
+  );
+}
+
+/** Resolve the configured contract ID for identity validation. */
+export function getContractIdIdentity(): string | null {
+  return process.env.CONTRACT_ID || process.env.INDEXER_CONTRACT_ID || null;
 }
 
 // ── Thresholds ────────────────────────────────────────────────────────────────
@@ -306,6 +329,9 @@ export async function runAllChecks(): Promise<AggregateHealth> {
 
   return {
     status: overall,
+    service: SERVICE_NAME,
+    network: getNetworkIdentity(),
+    contractId: getContractIdIdentity(),
     checks,
     timestamp: Date.now(),
     lastSuccessfulPoll: getLastSuccessfulPollIso(),
@@ -326,10 +352,38 @@ export async function runAllChecks(): Promise<AggregateHealth> {
  */
 export async function runReadinessChecks(): Promise<{
   ready: boolean;
+  status: CheckStatus;
+  service: string;
+  network: string;
+  contractId: string | null;
+  version: {
+    app: string;
+    api: string;
+    eventSchema: string;
+    dbMigration: string;
+    gitSha: string;
+    buildTime: string;
+  };
   checks: Record<string, HealthCheckResult>;
 }> {
   const [db, syncLag] = await Promise.all([checkDatabase(), checkSyncLag()]);
   const checks: Record<string, HealthCheckResult> = { database: db, sync_lag: syncLag };
   const ready = db.status !== 'down' && syncLag.status !== 'down';
-  return { ready, checks };
+  const status: CheckStatus = ready ? 'ok' : 'down';
+  return {
+    ready,
+    status,
+    service: SERVICE_NAME,
+    network: getNetworkIdentity(),
+    contractId: getContractIdIdentity(),
+    version: {
+      app: VERSION.app,
+      api: VERSION.api,
+      eventSchema: VERSION.eventSchema,
+      dbMigration: VERSION.dbMigration,
+      gitSha: VERSION.gitSha,
+      buildTime: VERSION.buildTime,
+    },
+    checks,
+  };
 }

@@ -224,6 +224,7 @@ interface ResourceStateProps {
     iconClassName?: string;
     titleClassName?: string;
     descriptionClassName?: string;
+    headingLevel?: "h2" | "h3";
   };
   /** Resource-specific overrides for the not-found action (defaults to "Back to Marketplace"). */
   notFoundAction?: ActionLike;
@@ -268,7 +269,7 @@ export function ResourceState({
   }
 
   if (isEmpty && empty) {
-    return <EmptyState {...empty} className={className} />;
+    return <EmptyState {...empty} className={className} tone={tone} />;
   }
 
   return null;
@@ -289,6 +290,9 @@ interface EmptyStateProps {
   iconClassName?: string;
   titleClassName?: string;
   descriptionClassName?: string;
+  /** Heading level for the title so empty states slot into the page's heading order. */
+  headingLevel?: "h2" | "h3";
+  tone?: StateTone;
 }
 
 export function EmptyState({
@@ -300,32 +304,21 @@ export function EmptyState({
   iconClassName = "",
   titleClassName = "",
   descriptionClassName = "",
+  headingLevel = "h3",
+  tone = "light",
 }: EmptyStateProps) {
+  const t = toneClasses(tone);
+  const Heading = headingLevel;
   return (
     <div role="status" className={`flex flex-col items-center justify-center py-20 ${className}`}>
       <div className={`flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-50 text-brand-500 mb-4 ${iconClassName}`}>
         <Icon size={32} aria-hidden="true" />
       </div>
-      <h3 className={`font-display font-bold text-gray-900 text-lg ${titleClassName}`}>{title}</h3>
+      <Heading className={`font-display font-bold text-lg ${t.title} ${titleClassName}`}>{title}</Heading>
       {description && (
-        <p className={`mt-1 text-sm text-gray-500 max-w-sm text-center ${descriptionClassName}`}>{description}</p>
+        <p className={`mt-1 text-sm max-w-sm text-center ${t.message} ${descriptionClassName}`}>{description}</p>
       )}
-      {action && action.href ? (
-        <Link
-          href={action.href}
-          className="mt-6 flex items-center gap-2 rounded-xl bg-brand-500 px-6 py-2.5 text-sm font-bold text-white hover:bg-brand-600 transition-all"
-        >
-          {action.label}
-        </Link>
-      ) : action?.onClick ? (
-        <button
-          type="button"
-          onClick={action.onClick}
-          className="mt-6 flex items-center gap-2 rounded-xl bg-brand-500 px-6 py-2.5 text-sm font-bold text-white hover:bg-brand-600 transition-all"
-        >
-          {action.label}
-        </button>
-      ) : null}
+      {action && <StateActionButton action={action} />}
     </div>
   );
 }
@@ -342,19 +335,12 @@ export function NoResults({
   className = "",
 }: NoResultsProps) {
   return (
-    <div role="status" className={`flex flex-col items-center justify-center py-20 ${className}`}>
-      <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-50 text-brand-500 mb-4">
-        <SearchX size={32} aria-hidden="true" />
-      </div>
-      <h3 className="font-display font-bold text-gray-900 text-lg">No results found</h3>
-      <p className="mt-1 text-sm text-gray-500 max-w-sm text-center">{message}</p>
-      <button
-        type="button"
-        onClick={onClearFilters}
-        className="mt-6 flex items-center gap-2 rounded-xl bg-brand-500 px-6 py-2.5 text-sm font-bold text-white hover:bg-brand-600 transition-all"
-      >
-        Clear Filters
-      </button>
-    </div>
+    <EmptyState
+      icon={SearchX}
+      title="No results found"
+      description={message}
+      action={{ label: "Clear Filters", onClick: onClearFilters }}
+      className={className}
+    />
   );
 }

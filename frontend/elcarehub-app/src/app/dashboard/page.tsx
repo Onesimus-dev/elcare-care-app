@@ -10,14 +10,15 @@ import { useArtistListings, useCancelListing, useCancelListings } from "@/hooks/
 import { ListingForm } from "@/components/ListingForm";
 import { ListingWizard } from "@/components/ListingWizard";
 import { AuctionForm } from "@/components/AuctionForm";
-import { stroopsToXlm, Listing } from "@/lib/contract";
+import { Listing } from "@/lib/contract";
 import { fetchArtistMetrics, ArtistMetrics, MetricsRange, fetchRoyaltyBreakdown, RoyaltyPaymentRow } from "@/lib/indexer";
 import { Plus, Package, XCircle, Wallet, Edit2, Activity, TrendingUp, Gavel, BarChart2, Coins, ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { config } from "@/lib/config";
 import { WalletGuard } from "@/components/WalletGuard";
+import { AdminConfirmationModal } from "@/components/AdminConfirmationModal";
 import { SUPPORTED_TOKENS } from "@/config/tokens";
-import { baseUnitsStringToBigInt } from "@/lib/amount";
+import { baseUnitsStringToBigInt, formatAmount, formatTokenAmount } from "@/lib/amount";
 import { clsx } from "clsx";
 
 type Tab = "listings" | "list" | "edit" | "auction" | "metrics" | "royalties";
@@ -150,10 +151,10 @@ function RoyaltyHistory({ publicKey }: { publicKey: string }) {
                       from the indexer — parse it as a bigint directly rather
                       than routing it through parseFloat/Math.round, which
                       loses precision for large sums. */}
-                  {stroopsToXlm(baseUnitsStringToBigInt(p.salePrice))}
+                  {formatAmount(baseUnitsStringToBigInt(p.salePrice), { symbol: "XLM", decimals: 7 }, { showSymbol: false })}
                 </td>
                 <td className="px-6 py-4 text-sm font-mono font-bold text-mint-400 whitespace-nowrap">
-                  {stroopsToXlm(baseUnitsStringToBigInt(p.amount))}
+                  {formatAmount(baseUnitsStringToBigInt(p.amount), { symbol: "XLM", decimals: 7 }, { showSymbol: false })}
                 </td>
                 <td className="px-6 py-4 whitespace-nowrap">
                   <a
@@ -289,7 +290,7 @@ function MetricsDashboard({ publicKey }: { publicKey: string }) {
                   scaling, since stroopsToXlm already divides by 10^7. Parse
                   the integer part directly as a BigInt instead (now shared
                   via lib/amount.ts's baseUnitsStringToBigInt, Issue #521). */}
-              {stroopsToXlm(baseUnitsStringToBigInt(metrics.totalVolume))}
+              {formatAmount(baseUnitsStringToBigInt(metrics.totalVolume), { symbol: "XLM", decimals: 7 }, { showSymbol: false })}
               <span className="ml-2 text-sm font-normal text-brand-400">XLM</span>
             </p>
           </div>
@@ -371,6 +372,12 @@ export default function DashboardPage() {
   const [tab, setTab] = useState<Tab>("listings");
   const [editingListing, setEditingListing] = useState<Listing | null>(null);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [cancelTarget, setCancelTarget] = useState<
+    | { mode: "single"; listing: Listing }
+    | { mode: "batch"; ids: number[] }
+    | null
+  >(null);
+  const [cancelWalletNote, setCancelWalletNote] = useState<string | null>(null);
   const bidRefunds = useBidRefundNotifications(publicKey);
   const [refundsDismissed, setRefundsDismissed] = useState(false);
   const activeCnt = listings.filter((l: Listing) => l.status === "Active").length;
@@ -389,11 +396,42 @@ export default function DashboardPage() {
     );
   };
 
-  const handleBatchCancel = async () => {
+  const requestBatchCancel = () => {
     if (selectedIds.length === 0) return;
-    await cancelMany(selectedIds);
-    setSelectedIds([]);
-    refresh();
+    setCancelWalletNote(null);
+    setCancelTarget({ mode: "batch", ids: [...selectedIds] });
+  };
+
+  const requestSingleCancel = (listing: Listing) => {
+    setCancelWalletNote(null);
+    setCancelTarget({ mode: "single", listing });
+  };
+
+  const confirmCancelListings = async () => {
+    if (!cancelTarget) return;
+    setCancelWalletNote(null);
+    if (cancelTarget.mode === "single") {
+      const ok = await cancel(cancelTarget.listing.listing_id);
+      if (ok) {
+        setCancelTarget(null);
+        refresh();
+      } else {
+        setCancelWalletNote(
+          "Wallet prompt was closed or the transaction did not confirm. Listing remains active on-chain."
+        );
+      }
+    } else {
+      const ok = await cancelMany(cancelTarget.ids);
+      if (ok) {
+        setCancelTarget(null);
+        setSelectedIds([]);
+        refresh();
+      } else {
+        setCancelWalletNote(
+          "Wallet prompt was closed or the transaction did not confirm. Selected listings remain active until on-chain receipt."
+        );
+      }
+    }
   };
 
   const selectAllActive = () => {
@@ -652,7 +690,7 @@ export default function DashboardPage() {
                             Clear
                           </button>
                           <button
-                            onClick={handleBatchCancel}
+                            onClick={requestBatchCancel}
                             disabled={isBatchCancelling}
                             className="flex items-center gap-2 rounded-xl bg-terracotta-500/20 px-3 py-2 text-sm font-semibold text-terracotta-400 border border-terracotta-500/20 hover:bg-terracotta-500/30 disabled:opacity-50"
                           >
@@ -687,7 +725,13 @@ export default function DashboardPage() {
                           <div className="flex flex-col gap-1.5">
                             <span className="text-[10px] font-mono text-white/40 tracking-wider">CID: {l.metadata_cid?.slice(0, 16) || "N/A"}…</span>
                             <div className="flex items-center gap-3">
-                              <span className="font-display text-2xl font-bold text-white">{stroopsToXlm(l.price)}</span>
+                              <span className="font-display text-2xl font-bold text-white">
+                                {formatTokenAmount(
+                                  l.price,
+                                  SUPPORTED_TOKENS.find((t) => t.address === l.token),
+                                  { showSymbol: false }
+                                )}
+                              </span>
                               <span className="text-[10px] font-bold text-brand-400 uppercase tracking-widest">{getTokenSymbol(l.token)}</span>
                             </div>
                           </div>
@@ -719,10 +763,7 @@ export default function DashboardPage() {
                                   Edit
                                 </button>
                                 <button
-                                  onClick={async () => {
-                                    await cancel(l.listing_id);
-                                    refresh();
-                                  }}
+                                  onClick={() => requestSingleCancel(l)}
                                   disabled={isCancelling}
                                   className="flex flex-1 sm:flex-none justify-center items-center gap-2 rounded-xl bg-white/5 hover:bg-terracotta-500/20 px-4 py-2 text-sm font-bold text-terracotta-400 border border-white/10 hover:border-terracotta-500/30 transition-all shadow-sm disabled:opacity-50"
                                 >
@@ -743,6 +784,51 @@ export default function DashboardPage() {
             )}
           </div>
         </div>
+        <AdminConfirmationModal
+          isOpen={cancelTarget !== null}
+          onClose={() => {
+            setCancelTarget(null);
+            setCancelWalletNote(null);
+          }}
+          onConfirm={confirmCancelListings}
+          title={
+            cancelTarget?.mode === "batch"
+              ? `Cancel ${cancelTarget.ids.length} Selected Listings`
+              : "Cancel Listing"
+          }
+          affectedResource={
+            cancelTarget?.mode === "single"
+              ? `Listing #${cancelTarget.listing.listing_id} (${formatTokenAmount(
+                  cancelTarget.listing.price,
+                  SUPPORTED_TOKENS.find((t) => t.address === cancelTarget.listing.token),
+                  { fallbackSymbol: getTokenSymbol(cancelTarget.listing.token) }
+                )})`
+              : cancelTarget?.mode === "batch"
+              ? `${cancelTarget.ids.length} active listings (${cancelTarget.ids.map((id) => `#${id}`).join(", ")})`
+              : undefined
+          }
+          actionDescription={
+            cancelTarget?.mode === "single"
+              ? `Submit a cancellation transaction for Listing #${cancelTarget.listing.listing_id}.`
+              : cancelTarget?.mode === "batch"
+              ? `Submit a batch cancellation transaction for ${cancelTarget.ids.length} active listings.`
+              : ""
+          }
+          consequences={[
+            "Once confirmed on the Stellar ledger, the listing is permanently cancelled and removed from the marketplace.",
+            "Cancellation cannot be undone—you must create a new listing to offer this artwork for sale again.",
+            "If you close or reject the wallet prompt, nothing changes on-chain and this dialog stays open.",
+          ]}
+          confirmText={
+            cancelTarget?.mode === "batch" ? "Cancel Listings" : "Cancel Listing"
+          }
+          cancelText={
+            cancelTarget?.mode === "batch" ? "Keep Listings" : "Keep Listing"
+          }
+          confirmVariant="danger"
+          isProcessing={isCancelling || isBatchCancelling}
+          walletStatusNote={cancelWalletNote}
+        />
       </WalletGuard>
     </div>
   );

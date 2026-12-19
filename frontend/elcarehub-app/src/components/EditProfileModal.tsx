@@ -3,7 +3,20 @@
 import React, { useEffect, useState } from 'react';
 import { X, Globe, Edit3, Save } from 'lucide-react';
 import { useWalletContext } from '@/context/WalletContext';
-import { getProfile, saveProfile, ArtistProfile } from '@/lib/artistProfile';
+import {
+    getProfile,
+    saveProfile,
+    ArtistProfile,
+    normalizeProfile,
+    sanitizeDisplayName,
+    sanitizeBio,
+    sanitizeTwitterHandle,
+    sanitizeWebsiteUrl,
+    isValidWebsiteUrl,
+    DISPLAY_NAME_MAX_LENGTH,
+    BIO_MAX_LENGTH,
+    TWITTER_HANDLE_MAX_LENGTH,
+} from '@/lib/artistProfile';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -32,8 +45,9 @@ interface FormErrors {
     websiteUrl?: string;
 }
 
-const DISPLAY_NAME_MAX = 50;
-const BIO_MAX = 300;
+const DISPLAY_NAME_MAX = DISPLAY_NAME_MAX_LENGTH;
+const BIO_MAX = BIO_MAX_LENGTH;
+const TWITTER_MAX = TWITTER_HANDLE_MAX_LENGTH;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Component
@@ -56,12 +70,13 @@ export function EditProfileModal({ address, isOpen, onClose, onSave }: EditProfi
         if (!isOpen) return;
 
         const existing = getProfile(address);
-        if (existing) {
+        const normalized = existing ? normalizeProfile(existing) : null;
+        if (normalized) {
             setForm({
-                displayName: existing.displayName,
-                bio: existing.bio,
-                twitterHandle: existing.twitterHandle,
-                websiteUrl: existing.websiteUrl,
+                displayName: normalized.displayName ?? '',
+                bio: normalized.bio ?? '',
+                twitterHandle: normalized.twitterHandle ?? '',
+                websiteUrl: normalized.websiteUrl ?? '',
             });
         } else {
             setForm({ displayName: '', bio: '', twitterHandle: '', websiteUrl: '' });
@@ -90,15 +105,23 @@ export function EditProfileModal({ address, isOpen, onClose, onSave }: EditProfi
     function validate(data: FormState): FormErrors {
         const errs: FormErrors = {};
 
-        if (data.displayName.length > DISPLAY_NAME_MAX) {
+        const cleanName = sanitizeDisplayName(data.displayName);
+        if (cleanName.length > DISPLAY_NAME_MAX) {
             errs.displayName = `Display name must be ${DISPLAY_NAME_MAX} characters or fewer.`;
         }
 
-        if (data.bio.length > BIO_MAX) {
+        const cleanBio = sanitizeBio(data.bio);
+        if (cleanBio.length > BIO_MAX) {
             errs.bio = `Bio must be ${BIO_MAX} characters or fewer.`;
         }
 
-        if (data.websiteUrl && !/^https?:\/\/.+/.test(data.websiteUrl)) {
+        const cleanHandle = sanitizeTwitterHandle(data.twitterHandle);
+        if (cleanHandle.length > TWITTER_MAX) {
+            errs.twitterHandle = `Twitter handle must be ${TWITTER_MAX} characters or fewer.`;
+        }
+
+        const trimmedUrl = data.websiteUrl.trim();
+        if (trimmedUrl && !isValidWebsiteUrl(trimmedUrl)) {
             errs.websiteUrl = 'Please enter a valid URL starting with http:// or https://.';
         }
 
@@ -116,9 +139,8 @@ export function EditProfileModal({ address, isOpen, onClose, onSave }: EditProfi
     }
 
     function handleTwitterChange(value: string) {
-        // Strip any leading '@' characters
-        const stripped = value.replace(/^@+/, '');
-        handleChange('twitterHandle', stripped);
+        // Strip any leading '@' characters and unsafe characters
+        handleChange('twitterHandle', sanitizeTwitterHandle(value));
     }
 
     function handleSubmit(e: React.FormEvent) {
@@ -131,10 +153,10 @@ export function EditProfileModal({ address, isOpen, onClose, onSave }: EditProfi
         }
 
         const profile: ArtistProfile = {
-            displayName: form.displayName.trim(),
-            bio: form.bio.trim(),
-            twitterHandle: form.twitterHandle.trim(),
-            websiteUrl: form.websiteUrl.trim(),
+            displayName: sanitizeDisplayName(form.displayName),
+            bio: sanitizeBio(form.bio),
+            twitterHandle: sanitizeTwitterHandle(form.twitterHandle),
+            websiteUrl: sanitizeWebsiteUrl(form.websiteUrl),
         };
 
         saveProfile(address, profile);
@@ -213,7 +235,7 @@ export function EditProfileModal({ address, isOpen, onClose, onSave }: EditProfi
                                 value={form.displayName}
                                 onChange={(e) => handleChange('displayName', e.target.value)}
                                 maxLength={DISPLAY_NAME_MAX + 10} // allow slightly over so we can show error
-                                placeholder="Your artist name"
+                                placeholder="Your artist name (optional)"
                                 aria-describedby={errors.displayName ? 'display-name-error' : 'display-name-hint'}
                                 aria-invalid={!!errors.displayName}
                                 className={`w-full rounded-2xl bg-white/5 border px-4 py-3 text-white placeholder-white/25 text-sm outline-none transition-colors focus:bg-white/8 focus:border-brand-500/60 ${
