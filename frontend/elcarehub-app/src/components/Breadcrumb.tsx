@@ -74,6 +74,13 @@ export function Breadcrumb({ items, className = "" }: BreadcrumbProps) {
                 >
                   {item.label}
                 </span>
+              ) : (
+                <Link
+                  href={item.href}
+                  className="truncate max-w-[200px] text-white/50 hover:text-brand-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 focus-visible:ring-offset-neutral-950 rounded-sm"
+                >
+                  {item.label}
+                </Link>
               )}
             </li>
           );

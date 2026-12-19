@@ -9,7 +9,6 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   getAuction,
-  stroopsToXlm,
   Auction,
   blockBidder,
   unblockBidder,
@@ -42,6 +41,7 @@ import {
   calculateMinimumNextBid,
   validateAmountInput,
   baseToDisplay,
+  formatAmount,
 } from "@/lib/amount";
 import { formatLedgerTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -874,8 +874,16 @@ export default function AuctionDetailPage() {
   const hasNoBids = auction ? auction.highest_bid === 0n : true;
   const canEditReserve = isActive && !isExpired && isCreator && hasNoBids;
 
-  const highestBidXlm = auction ? stroopsToXlm(auction.highest_bid) : "0";
-  const reserveXlm = auction ? stroopsToXlm(auction.reserve_price) : "0";
+  const bidToken = auction
+    ? getTokenConfigByAddress(auction.token) ?? getNativeTokenConfig()
+    : getNativeTokenConfig();
+  const highestBidDisplay = auction
+    ? formatAmount(auction.highest_bid, bidToken)
+    : formatAmount(0n, bidToken);
+  const reserveDisplay = auction
+    ? formatAmount(auction.reserve_price, bidToken)
+    : formatAmount(0n, bidToken);
+  const reserveXlm = auction ? baseToDisplay(auction.reserve_price, bidToken) : "0";
   const minimumNextBidBase = auction
     ? calculateMinimumNextBid(
         auction.highest_bid,
@@ -883,9 +891,6 @@ export default function AuctionDetailPage() {
         minimumIncrement
       )
     : 0n;
-  const bidToken = auction
-    ? getTokenConfigByAddress(auction.token) ?? getNativeTokenConfig()
-    : getNativeTokenConfig();
   const minimumNextBidDisplay = baseToDisplay(minimumNextBidBase, bidToken);
 
   // ── Loading skeleton ──────────────────────────────────────
@@ -1040,7 +1045,7 @@ export default function AuctionDetailPage() {
                 </span>
                 <span className="text-xl font-bold text-gray-900">
                   {auction.highest_bid > 0n
-                    ? `${highestBidXlm} XLM`
+                    ? highestBidDisplay
                     : "No bids yet"}
                 </span>
               </div>
@@ -1074,7 +1079,7 @@ export default function AuctionDetailPage() {
                   </div>
                 ) : (
                   <div className="flex items-center gap-1.5">
-                    <span className="font-medium text-gray-700">{reserveXlm} XLM</span>
+                    <span className="font-medium text-gray-700">{reserveDisplay}</span>
                     {canEditReserve && (
                       <button
                         onClick={() => setIsEditingReserve(true)}
@@ -1204,7 +1209,7 @@ export default function AuctionDetailPage() {
                       auction.highest_bidder
                         ? `${auction.highest_bidder.slice(0, 8)}…`
                         : "unknown"
-                    } for ${highestBidXlm} XLM`
+                    } for ${highestBidDisplay}`
                   : "Auction ended with no bids"}
               </div>
             )}

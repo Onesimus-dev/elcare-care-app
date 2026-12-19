@@ -258,7 +258,144 @@ WHERE actor NOT LIKE 'operator:%' AND actor NOT LIKE 'cli:%' AND length(actor) >
 
 ---
 
-## 9. Review and revert
+## 9. Weekly Review Cadence
+
+Dead letters accumulate silently if nobody owns the queue. This section defines the recurring
+review so that every record gets an explicit decision inside the 30-day retention window.
+
+### 9a. Owner and schedule
+
+| Item | Value |
+|---|---|
+| **Review owner** | `@org/backend-lead-indexer` (primary). `@org/backend-lead-contracts` is co-owner for `UNSUPPORTED_SCHEMA_VERSION` records. |
+| **Cadence** | Weekly, every Monday, covering all records created or updated since the previous review. |
+| **Scheduling mechanism** | A recurring calendar invite owned by `@org/backend-lead-indexer`, plus a weekly reminder issue in the indexer repo. The reminder issue is the audit record of the review: paste the completed checklist (§9f) into it. |
+| **Escalation** | If the review is missed for two consecutive weeks, or if `indexer_dead_letter_oldest_age_seconds` crosses the thresholds in §9b, escalate to the on-call indexer engineer. |
+| **Duration** | 30–45 minutes for a normal queue; longer if a burst is open. |
+
+### 9b. Queue-age and volume thresholds
+
+All metrics are 🟢 READ-ONLY and come from `GET /metrics` (§1).
+
+| Signal | Threshold | Action |
+|---|---|---|
+| `indexer_dead_letter_oldest_age_seconds` | > 25 days (2 160 000 s) | **Alert.** Any `Pending` record this old must be resolved (replayed or quarantined with a reason) in the current review, before the 30-day archive job runs. |
+| `indexer_dead_letter_oldest_age_seconds` | ≥ 30 days | **Too late.** The record is archived to `ArchivedDeadLetterEvent` and is no longer reachable via `/admin/dead-letters` or the replay CLI (§6). Record it as a missed decision in the checklist. |
+| `indexer_dead_letter_pending` | > 50 records, or a week-over-week increase of > 20 | **Triage.** Group by `errorCode` + `contractId` (§2) and open an issue if a single root cause accounts for the growth. |
+| `indexer_dead_letter_created_total{error_code}` | Any non-zero increase for `UNSUPPORTED_SCHEMA_VERSION` | **Contract sync.** Notify `@org/backend-lead-contracts`; a decoder update is needed before replay (§2). |
+| `DeadLetterEvent.attempts` | ≥ 3 (`status = Failed`) | **Reclassify.** The record has exhausted `MAX_REPLAY_ATTEMPTS`; it needs a parser fix or a quarantine decision (§9e). |
+
+### 9c. Redaction rules for the review
+
+The review produces notes, tickets and audit rows. None of them may contain a raw payload.
+
+- **Payloads.** Never paste `rawTopics`, `rawValue`, decoded payloads or wallet addresses into the
+  checklist, tickets or chat. Refer to a record by `id` + `contractId` + `ledgerSequence` + `txHash`
+  + `eventIndex`. `inspectDeadLetter` already truncates `rawTopics` to 128 chars and `rawValue` to
+  256 chars, but that is still payload — treat it as sensitive.
+- **Logs.** `indexer/src/log-redaction.ts` strips sensitive fields from structured logs. Do not
+  bypass it by logging payloads yourself, and do not attach raw log lines to the review issue.
+- **Audit context.** `remediationReason` is stored truncated to 1000 characters on the record and to
+  200 characters in the `OperationalAudit` context by `audit-service.ts` (`redactedContext`). Write
+  the reason as a PR/release reference plus a short cause, never as a payload excerpt.
+- **Service-side redaction.** `dead-letter-service.ts` (`redactPayload`) is what truncates payloads
+  returned by the admin routes. `indexer/src/redact.ts` holds the shared redaction helpers used by
+  the API and CLI. If you find a field that leaks through either path, file a bug against the
+  indexer lead rather than working around it in the review notes.
+- **Credentials.** Never paste `OPERATOR_TOKEN`, request headers or `DATABASE_URL` into the review
+  issue.
+
+### 9d. Replay eligibility
+
+A record is **eligible for replay** in this review only when all of the following hold:
+
+1. `status` is `Pending` or `Failed` (not `Replayed`).
+2. The root cause is fixed on the **currently deployed** build (parser fix merged and released, or
+   the schema version is now in `SUPPORTED_SCHEMA_VERSIONS`).
+3. A dry run (§5a) returns `outcome: success` on that build.
+4. A `remediationReason` has been recorded via `/admin/dead-letters/:id/remediate` (§4).
+5. The poller is not halted for a re-org.
+
+Otherwise the record is **quarantined**: remediate it with a reason that starts with `"won't replay: "`
+and states why (untracked contract, corrupt payload, superseded by a later event, …). There is no
+"ignored" status; the reason is the decision record, and the retention job archives it at 30 days.
+
+### 9e. Reclassification criteria
+
+Reclassify a record (change the decision recorded in `remediationReason`, and note it in the
+checklist) when:
+
+| From | To | When |
+|---|---|---|
+| Replay-eligible | Quarantine | The dry run no longer returns `success`, the contract is no longer tracked, or the event is superseded. |
+| Quarantine | Replay-eligible | A parser fix or schema support lands that covers the record's `errorCode` + `contractId`. |
+| `Pending` | `Failed` | `attempts` reaches 3 (`MAX_REPLAY_ATTEMPTS`). Needs a parser fix before any further replay. |
+| `UNSUPPORTED_SCHEMA_VERSION` | `SCHEMA_DECODE` (or vice versa) | The dry run's `errorMessage` shows the original classification was wrong. |
+
+Reclassification is 🟠 AUDIT-WRITE: it is done by calling `/admin/dead-letters/:id/remediate` again
+with the new reason, which writes a fresh `OperationalAudit` row.
+
+### 9f. Weekly review checklist / template
+
+Copy this into the weekly reminder issue and fill it in. Counts come from the 🟢 READ-ONLY SQL in §7
+and from `GET /admin/dead-letters?status=Pending&limit=200`.
+
+```markdown
+## Dead-letter weekly review — <YYYY-MM-DD>
+
+Reviewer: <name / handle>
+Window: <previous review date> → <today>
+
+### Queue snapshot (READ-ONLY)
+- `indexer_dead_letter_pending`: <n> (last week: <n>)
+- `indexer_dead_letter_oldest_age_seconds`: <n> s (<n> days)
+- Thresholds crossed: <none | 25-day alert | 30-day archive | volume triage>
+
+### Counts by errorCode / reason
+| errorCode | contractId | count | oldest (days) | max attempts | decision |
+|---|---|---|---|---|---|
+| SCHEMA_DECODE | C… | 0 | 0 | 0 | — |
+| UNSUPPORTED_SCHEMA_VERSION | C… | 0 | 0 | 0 | — |
+| UNKNOWN | C… | 0 | 0 | 0 | — |
+
+### Per-record decisions
+| id | contractId | ledgerSequence | txHash | eventIndex | decision (replay / quarantine) | reason ref (PR / INC) |
+|---|---|---|---|---|---|---|
+| 42 | C… | 1234 | 0x… | 0 | replay | indexer v1.4.2 (PR #NNNN) |
+
+### Replay execution
+- Dry run batch: `npx tsx src/dead-letter-replay.ts --replay --id=<id> --dry-run` → outcome: <success|parse_null|projection_error|duplicate>
+- Live replay batch: `npx tsx src/dead-letter-replay.ts --replay --id=<id> --idempotency-key=<key>` → status: <Replayed|Failed>
+- Post-replay verify: `npx tsx src/dead-letter-replay.ts --inspect --id=<id>` → latest attempt: <outcome>
+
+### Audit trail confirmation
+- [ ] Every record touched this week has a `remediationReason` (no payload text).
+- [ ] `DeadLetterReplayAttempt` rows for this week were reviewed via the audit output (§9g).
+- [ ] No `rawTopics`, `rawValue`, decoded payload, wallet address, `OPERATOR_TOKEN` or
+      `DATABASE_URL` appears in this issue, its attachments or the audit context.
+- [ ] Any record older than 25 days is resolved; any record archived at 30 days is noted as a
+      missed decision.
+```
+
+### 9g. Replay tooling and audit output
+
+- **Replay CLI** — `indexer/src/dead-letter-replay.ts`:
+  - `--list --status=Pending` — queue listing (🟢 READ-ONLY).
+  - `--inspect --id=<id>` — record, last 20 replay attempts, truncated payload (🟢 READ-ONLY).
+  - `--replay --id=<id> --dry-run` — dry run (🟠 AUDIT-WRITE).
+  - `--replay --id=<id> --idempotency-key=<key>` — live replay (🔴 MUTATING).
+- **HTTP equivalents** — `/admin/dead-letters`, `/admin/dead-letters/:id`,
+  `/admin/dead-letters/:id/remediate`, `/admin/dead-letters/:id/replay`,
+  `/admin/dead-letters/replay/batch` (`indexer/src/api/routes.ts`).
+- **Audit output** — `DeadLetterReplayAttempt` rows (one per dry run or live replay, with `outcome`,
+  `dryRun`, `actor`, `errorMessage`) and `OperationalAudit` rows written by `audit-service.ts` with
+  `redactedContext`. Read them with the 🟢 READ-ONLY SQL in §7, or via
+  `npx tsx src/dead-letter-replay.ts --inspect --id=<id>` for a single record. Never select raw
+  payload columns into a terminal or ticket.
+
+---
+
+## 10. Review and revert
 
 **Reviewing.** Check each route, field, limit and outcome against `api/routes.ts` (dead-letter
 section) and `dead-letter-service.ts` (`redactPayload`, `MAX_REPLAY_ATTEMPTS = 3`,
@@ -268,3 +405,6 @@ section) and `dead-letter-service.ts` (`redactPayload`, `MAX_REPLAY_ATTEMPTS = 3
 **Reverting.** The documentation can be reverted with `git revert`. Reverting the actor-label code
 puts **raw tokens** back into audit rows, so don't do it. If you need to change the label format,
 change `operatorActorLabel()` instead. No migration is involved.
+
+**Weekly cadence.** The §9 procedure is documentation only; it adds no code. If the cadence changes,
+update §9a and the reminder-issue template in §9f together.

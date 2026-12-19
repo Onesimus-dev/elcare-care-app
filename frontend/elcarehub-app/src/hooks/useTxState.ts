@@ -35,7 +35,7 @@
 
 "use client";
 
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
 import {
   useTxLifecycle,
   UseTxLifecycleResult,
@@ -49,6 +49,7 @@ import {
   isTxTerminal,
   isTxActive,
 } from "./useTxLifecycle";
+import { useStatusAnnouncer } from "./useStatusAnnouncer";
 
 // Re-export everything callers need so they only import from this file
 export type {
@@ -155,4 +156,85 @@ export function useTxHash(): string | null {
 export function useTxLabel(): string {
   const { txState } = useTxStateContext();
   return txStatusMessage(txState);
+}
+
+// ── Announcement helpers ──────────────────────────────────────────────────────
+
+/**
+ * Maps a transaction state to the politeness level used for its announcement.
+ * Decisive outcomes (confirmed / failed / cancelled) are assertive so they
+ * interrupt; progress states are polite so they queue behind other speech.
+ */
+export function txAnnouncementPoliteness(
+  state: TxState
+): "polite" | "assertive" {
+  switch (state) {
+    case "confirmed":
+    case "failed":
+    case "cancelled":
+      return "assertive";
+    default:
+      return "polite";
+  }
+}
+
+/**
+ * Returns the announcement text for a transaction state, or null when the
+ * state should not be announced (idle, or intermediate polling states that
+ * would otherwise spam screen readers).
+ */
+export function txAnnouncementMessage(txState: TxLifecycleState): string | null {
+  switch (txState.state) {
+    case "idle":
+      return null;
+    case "pending":
+      return "Transaction started. Waiting for wallet confirmation.";
+    case "signing":
+      return "Please confirm the transaction in your wallet.";
+    case "submitting":
+      return "Transaction submitted. Waiting for network confirmation.";
+    case "confirmed":
+      return "Transaction confirmed.";
+    case "failed":
+      return txState.error?.message
+        ? `Transaction failed: ${txState.error.message}`
+        : "Transaction failed.";
+    case "cancelled":
+      return "Transaction cancelled.";
+    default:
+      return txStatusMessage(txState);
+  }
+}
+
+/**
+ * Announces transaction state transitions through the shared StatusAnnouncer.
+ *
+ * Announcements are deduplicated by state: repeated renders or polling updates
+ * that keep the transaction in the same phase never re-announce.  A new
+ * announcement is only produced when the phase actually changes, so a
+ * transaction yields a start announcement, a decisive final announcement, and
+ * a retry/cancellation announcement where applicable.
+ *
+ * When a TxStateProvider is present, the underlying lifecycle is shared, so
+ * every consumer observes the same transitions and the deduplication key is
+ * consistent across the tree.
+ */
+export function useTxAnnouncements(): void {
+  const { txState } = useTxStateContext();
+  const { announce } = useStatusAnnouncer();
+  const lastAnnouncedRef = useRef<TxState | null>(null);
+
+  useEffect(() => {
+    const phase = txState.state;
+    if (phase === lastAnnouncedRef.current) return;
+
+    const message = txAnnouncementMessage(txState);
+    if (!message) {
+      lastAnnouncedRef.current = phase;
+      return;
+    }
+
+    lastAnnouncedRef.current = phase;
+    announce(message, { politeness: txAnnouncementPoliteness(phase) });
+  }, [txState, announce]);
 }

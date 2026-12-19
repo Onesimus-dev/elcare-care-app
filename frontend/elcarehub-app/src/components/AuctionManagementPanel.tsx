@@ -231,9 +231,14 @@ function CreatorControls({ auction, publicKey, onChanged }: CreatorControlsProps
   const handleCancel = async () => {
     setCancelError(null);
     const ok = await cancel(auction.auction_id);
-    setConfirmCancel(false);
-    if (ok) onChanged();
-    else setCancelError("Failed to cancel auction. It may already have a bid — refresh and try again.");
+    if (ok) {
+      setConfirmCancel(false);
+      onChanged();
+    } else {
+      setCancelError(
+        "Wallet prompt was closed or cancellation did not confirm on-chain. Your auction remains active—refresh and retry if needed."
+      );
+    }
   };
 
   const handleSaveEdit = async () => {
@@ -397,12 +402,23 @@ function CreatorControls({ auction, publicKey, onChanged }: CreatorControlsProps
 
       {/* Cancel confirmation */}
       {confirmCancel && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cancel-auction-dialog-title"
+          data-testid="cancel-auction-modal"
+        >
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-            <div className="flex items-start justify-between">
-              <h3 className="text-base font-bold text-gray-900">
-                Cancel auction #{auction.auction_id}?
-              </h3>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="mb-1.5 inline-block rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-700">
+                  Irreversible on-chain action
+                </span>
+                <h3 id="cancel-auction-dialog-title" className="text-base font-bold text-gray-900">
+                  Cancel auction #{auction.auction_id}?
+                </h3>
+              </div>
               <button
                 onClick={() => setConfirmCancel(false)}
                 disabled={isCancelling}
@@ -412,11 +428,27 @@ function CreatorControls({ auction, publicKey, onChanged }: CreatorControlsProps
                 <X size={16} />
               </button>
             </div>
+            <div className="mt-3 rounded-xl border border-gray-100 bg-gray-50 px-3 py-2 text-xs">
+              <span className="font-bold uppercase tracking-wider text-gray-500">
+                Affected Resource:{" "}
+              </span>
+              <span className="font-mono text-gray-800">
+                Auction #{auction.auction_id} (Token #{auction.token_id})
+              </span>
+            </div>
             <p className="mt-3 text-sm text-gray-600">
               You are about to cancel auction #{auction.auction_id}. The escrowed NFT will be
               returned to your wallet if the transaction confirms. This cannot be undone — you
               would need to create a new auction to relist it.
             </p>
+            <p className="mt-2 text-xs text-gray-500">
+              Requires wallet signature. Closing the wallet prompt leaves this confirmation open without changing on-chain state.
+            </p>
+            {cancelError && (
+              <p role="status" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                {cancelError}
+              </p>
+            )}
             <div className="mt-5 flex justify-end gap-2">
               <button
                 onClick={() => setConfirmCancel(false)}

@@ -40,16 +40,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const indexerUrl = process.env.NEXT_PUBLIC_INDEXER_URL || 'http://localhost:4000'
 
-  // Helper: only accept non-empty string identifiers so we never emit placeholder URLs
-  const isValidId = (value: unknown): value is string =>
-    typeof value === 'string' && value.trim().length > 0
-
-  // Helper: safely convert a ledger sequence / timestamp into a valid Date
-  const toValidDate = (value: unknown): Date => {
-    const date = new Date(typeof value === 'number' ? value * 1000 : (value as string))
-    return Number.isNaN(date.getTime()) ? new Date() : date
-  }
-
   // Fetch active listings from indexer
   let listings: any[] = []
   try {
@@ -58,43 +48,22 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     })
     if (response.ok) {
       const data = await response.json()
-      listings = Array.isArray(data) ? data : []
+      // Indexer may return either a bare array or a paginated envelope
+      listings = Array.isArray(data) ? data : Array.isArray(data?.listings) ? data.listings : []
     }
   } catch (error) {
     console.error('Failed to fetch listings for sitemap:', error)
   }
 
-  // Add listing pages (only valid listing IDs)
+  // Add listing pages
   const listingPages = listings
-    .filter((listing: any) => isValidId(listing?.listingId))
+    .filter((listing: any) => listing && listing.listingId)
     .map((listing: any) => ({
-      url: `${baseUrl}/listings/${encodeURIComponent(listing.listingId)}`,
-      lastModified: toValidDate(listing.updatedAtLedger), // Convert ledger sequence to approximate timestamp
+      url: `${baseUrl}/listings/${listing.listingId}`,
+      lastModified: listing.updatedAtLedger
+        ? new Date(listing.updatedAtLedger * 1000) // Convert ledger sequence to approximate timestamp
+        : new Date(),
       changeFrequency: 'weekly' as const,
-      priority: 0.7,
-    }))
-
-  // Fetch auctions from indexer
-  let auctions: any[] = []
-  try {
-    const response = await fetch(`${indexerUrl}/auctions`, {
-      next: { revalidate: 3600 }
-    })
-    if (response.ok) {
-      const data = await response.json()
-      auctions = Array.isArray(data) ? data : []
-    }
-  } catch (error) {
-    console.error('Failed to fetch auctions for sitemap:', error)
-  }
-
-  // Add auction pages (only valid auction IDs)
-  const auctionPages = auctions
-    .filter((auction: any) => isValidId(auction?.auctionId))
-    .map((auction: any) => ({
-      url: `${baseUrl}/auctions/${encodeURIComponent(auction.auctionId)}`,
-      lastModified: toValidDate(auction.updatedAtLedger ?? auction.createdAt),
-      changeFrequency: 'daily' as const,
       priority: 0.7,
     }))
 
@@ -106,18 +75,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     })
     if (response.ok) {
       const data = await response.json()
-      collections = Array.isArray(data) ? data : []
+      // Indexer may return either a bare array or a paginated envelope
+      collections = Array.isArray(data) ? data : Array.isArray(data?.collections) ? data.collections : []
     }
   } catch (error) {
     console.error('Failed to fetch collections for sitemap:', error)
   }
 
-  // Add collection pages (only valid contract addresses)
+  // Add collection pages
   const collectionPages = collections
-    .filter((collection: any) => isValidId(collection?.contractAddress))
+    .filter((collection: any) => collection && collection.contractAddress)
     .map((collection: any) => ({
-      url: `${baseUrl}/launchpad/collections/${encodeURIComponent(collection.contractAddress)}`,
-      lastModified: toValidDate(collection.createdAt),
+      url: `${baseUrl}/launchpad/collections/${collection.contractAddress}`,
+      lastModified: collection.createdAt ? new Date(collection.createdAt) : new Date(),
       changeFrequency: 'weekly' as const,
       priority: 0.6,
     }))
@@ -138,5 +108,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }))
 
-  return [...staticPages, ...listingPages, ...auctionPages, ...collectionPages, ...profilePages]
+  // NOTE: This route is covered by the post-deploy smoke route matrix
+  // (docs/smoke-route-matrix.md). Expected: HTTP 200, Content-Type
+  // application/xml, and <urlset>/<url><loc> entries rooted at config.baseUrl
+  // including static pages plus listing, collection, and profile URLs derived
+  // from indexer data. No authentication required.
+
+  return [...staticPages, ...listingPages, ...collectionPages, ...profilePages]
 }

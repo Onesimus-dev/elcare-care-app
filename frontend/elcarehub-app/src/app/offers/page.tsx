@@ -8,10 +8,11 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useWalletContext } from "@/context/WalletContext";
 import { useOffersWithReconciliation, useWithdrawOffer, useReclaimOffer } from "@/hooks/useOffers";
-import { stroopsToXlm, Offer, deriveOfferUIStatus } from "@/lib/contract";
+import { Offer, deriveOfferUIStatus } from "@/lib/contract";
+import { formatTokenAmount } from "@/lib/amount";
 import { ShoppingBag, Clock, CheckCircle, XCircle, ArrowUpRight, History, Activity, TrendingUp, Loader2, Inbox, CalendarClock, Timer, Coins, AlertTriangle, X, ExternalLink, AlertOctagon } from "lucide-react";
 import { WalletGuard } from "@/components/WalletGuard";
-import { Breadcrumb } from "@/components/Breadcrumb";
+import { AdminConfirmationModal } from "@/components/AdminConfirmationModal";
 import { ResourceState } from "@/components/PageStates";
 import { categorizePageError } from "@/lib/pageState";
 import { SUPPORTED_TOKENS } from "@/config/tokens";
@@ -51,6 +52,9 @@ export default function OffersPage() {
   const { reclaim, isReclaiming } = useReclaimOffer(publicKey);
   const [tab, setTab] = useState<Tab>("all");
   const [confirmOffer, setConfirmOffer] = useState<Offer | null>(null);
+  const [withdrawConfirmOffer, setWithdrawConfirmOffer] = useState<Offer | null>(null);
+  const [withdrawWalletNote, setWithdrawWalletNote] = useState<string | null>(null);
+  const [reclaimWalletNote, setReclaimWalletNote] = useState<string | null>(null);
 
   // Ticks once a second so pending-offer countdowns update live.
   const [now, setNow] = useState<number>(() => Date.now());
@@ -64,26 +68,35 @@ export default function OffersPage() {
   // that view once the tx confirms via refresh(); a failed tx rolls back to
   // the last confirmed snapshot automatically via useReconciliation.
   const handleWithdraw = async (o: Offer) => {
+    setWithdrawWalletNote(null);
     const pendingId = addOfferMutation("withdraw", { ...o, status: "Withdrawn" });
     const ok = await withdraw(o.offer_id);
     if (ok) {
       resolveMutation(pendingId);
+      setWithdrawConfirmOffer(null);
       refresh();
     } else {
       rejectMutation(pendingId);
+      setWithdrawWalletNote(
+        "Wallet prompt was closed or the transaction did not confirm. Your offer remains pending on-chain."
+      );
     }
   };
 
   const handleReclaim = async () => {
     if (!confirmOffer) return;
+    setReclaimWalletNote(null);
     const pendingId = addOfferMutation("reclaim", { ...confirmOffer, status: "Withdrawn" });
     const ok = await reclaim(confirmOffer.offer_id);
-    setConfirmOffer(null);
     if (ok) {
+      setConfirmOffer(null);
       resolveMutation(pendingId);
       refresh();
     } else {
       rejectMutation(pendingId);
+      setReclaimWalletNote(
+        "Wallet prompt was closed or the transaction did not confirm. Escrowed funds remain in the contract until ledger receipt."
+      );
     }
   };
 
@@ -103,9 +116,15 @@ export default function OffersPage() {
         })
       : offers.filter((o: Offer) => o.status === tab);
 
+  const getTokenConfig = (address: string) =>
+    SUPPORTED_TOKENS.find(t => t.address === address);
+
   const getTokenSymbol = (address: string) => {
-    return SUPPORTED_TOKENS.find(t => t.address === address)?.symbol || "Tokens";
+    return getTokenConfig(address)?.symbol || "Tokens";
   };
+
+  const formatOfferNumber = (amount: bigint, tokenAddress: string) =>
+    formatTokenAmount(amount, getTokenConfig(tokenAddress), { showSymbol: false });
 
   const tabs: { key: Tab; label: string; icon: any }[] = [
     { key: "all", label: "All Offers", icon: History },
@@ -328,7 +347,7 @@ export default function OffersPage() {
                     <div className="flex flex-col gap-1 mb-8">
                       <p className="text-[10px] font-bold text-white/40 uppercase tracking-widest">Offer Amount</p>
                       <div className="flex items-baseline gap-2">
-                        <span className="font-display text-4xl font-bold text-white">{stroopsToXlm(o.amount)}</span>
+                        <span className="font-display text-4xl font-bold text-white">{formatOfferNumber(o.amount, o.token)}</span>
                         <span className="text-[11px] font-bold text-brand-400 uppercase tracking-widest">{getTokenSymbol(o.token)}</span>
                       </div>
                       {o.parent_offer_id != null && (
@@ -452,7 +471,10 @@ export default function OffersPage() {
                       ) : isPending ? (
                         <button
                           data-testid={`withdraw-btn-${o.offer_id}`}
-                          onClick={() => handleWithdraw(o)}
+                          onClick={() => {
+                            setWithdrawWalletNote(null);
+                            setWithdrawConfirmOffer(o);
+                          }}
                           disabled={isWithdrawing}
                           className="w-full flex items-center justify-center gap-2 rounded-2xl bg-white/5 hover:bg-terracotta-500/20 py-4 text-xs font-bold text-terracotta-400 border border-white/10 hover:border-terracotta-500/30 transition-all shadow-xl group/btn"
                         >
@@ -517,16 +539,19 @@ export default function OffersPage() {
                   <Coins size={30} className="text-brand-400" />
                 </div>
                 <div className="space-y-1">
+                  <span className="inline-block rounded-full border border-brand-400/30 bg-brand-500/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-brand-300">
+                    Irreversible on-chain action
+                  </span>
                   <h2 className="font-display text-2xl font-bold text-white">Reclaim Funds</h2>
                   <p className="text-sm text-white/40">
-                    Offer #{confirmOffer.offer_id} has expired. Reclaiming refunds your escrowed amount and closes the offer.
+                    Affected resource: Offer #{confirmOffer.offer_id} on Listing #{confirmOffer.listing_id}. Once confirmed on the Stellar ledger, reclaiming returns your escrowed amount and permanently closes the offer.
                   </p>
                 </div>
 
                 <div className="w-full rounded-2xl bg-white/5 border border-white/10 px-6 py-5">
                   <p className="text-[10px] uppercase tracking-widest font-bold text-white/40 mb-1">Amount to Reclaim</p>
                   <div className="flex items-baseline justify-center gap-2">
-                    <span className="font-display text-4xl font-bold text-white">{stroopsToXlm(confirmOffer.amount)}</span>
+                    <span className="font-display text-4xl font-bold text-white">{formatOfferNumber(confirmOffer.amount, confirmOffer.token)}</span>
                     <span className="text-xs font-bold text-brand-400 uppercase tracking-widest">{getTokenSymbol(confirmOffer.token)}</span>
                   </div>
                 </div>
@@ -534,9 +559,15 @@ export default function OffersPage() {
                 <div className="flex items-start gap-2 text-left w-full rounded-2xl bg-terracotta-500/5 border border-terracotta-500/15 px-4 py-3">
                   <AlertTriangle size={16} className="text-terracotta-400 shrink-0 mt-0.5" />
                   <p className="text-[11px] text-terracotta-300/80">
-                    This submits an on-chain transaction. You will be asked to sign it in your wallet.
+                    Requires wallet signature. Funds return only after Stellar ledger confirmation—closing the wallet prompt keeps this dialog open without modifying on-chain state.
                   </p>
                 </div>
+
+                {reclaimWalletNote && (
+                  <p role="status" className="w-full rounded-xl bg-amber-500/10 border border-amber-500/20 px-4 py-2.5 text-left text-xs text-amber-300">
+                    {reclaimWalletNote}
+                  </p>
+                )}
 
                 <div className="flex w-full gap-3 pt-1">
                   <button
@@ -559,6 +590,38 @@ export default function OffersPage() {
             </div>
           </div>
         )}
+        {/* Withdraw offer confirmation modal (Issue #1249) */}
+        <AdminConfirmationModal
+          isOpen={withdrawConfirmOffer !== null}
+          onClose={() => {
+            setWithdrawConfirmOffer(null);
+            setWithdrawWalletNote(null);
+          }}
+          onConfirm={() => {
+            if (withdrawConfirmOffer) void handleWithdraw(withdrawConfirmOffer);
+          }}
+          title="Withdraw Offer"
+          affectedResource={
+            withdrawConfirmOffer
+              ? `Offer #${withdrawConfirmOffer.offer_id} on Listing #${withdrawConfirmOffer.listing_id} (${formatOfferNumber(withdrawConfirmOffer.amount, withdrawConfirmOffer.token)} ${getTokenSymbol(withdrawConfirmOffer.token)})`
+              : undefined
+          }
+          actionDescription={
+            withdrawConfirmOffer
+              ? `Submit a withdrawal transaction for Offer #${withdrawConfirmOffer.offer_id} on Listing #${withdrawConfirmOffer.listing_id}.`
+              : ""
+          }
+          consequences={[
+            "Once confirmed on the Stellar ledger, this offer is permanently cancelled and cannot be reopened.",
+            "Your escrowed funds are returned to your wallet only after on-chain transaction receipt.",
+            "You will need to submit a new offer if you wish to bid on this listing again.",
+          ]}
+          confirmText="Withdraw Offer"
+          cancelText="Keep Offer"
+          confirmVariant="danger"
+          isProcessing={isWithdrawing}
+          walletStatusNote={withdrawWalletNote}
+        />
       </WalletGuard>
     </div>
   );
