@@ -26,6 +26,7 @@ Each runbook covers: detection, containment, diagnosis, recovery, and post-incid
 | [redis-outage.md](./redis-outage.md) | Redis cache unavailable | MEDIUM |
 | [compromised-admin-key.md](./compromised-admin-key.md) | Admin Stellar key exposed or stolen | CRITICAL |
 | [role-rotation.md](./role-rotation.md) | Role-holder rotation procedure (Issue #473) | HIGH |
+| [role-rotation-evidence-template.md](./role-rotation-evidence-template.md) | Mandatory audit-evidence record template for every role/admin rotation (Issue #1281) | — |
 | [contract-pause.md](./contract-pause.md) | Emergency pause / unpause procedure | CRITICAL |
 | [token-onboarding.md](./token-onboarding.md) | Add or remove a payment token from the whitelist | HIGH |
 | [pinata-outage.md](./pinata-outage.md) | Pinata/IPFS unavailable | MEDIUM |
