@@ -211,11 +211,19 @@ export function PriceHistoryChart({
       {/* ── Chart area ── */}
       {isLoading ? (
         <div
-          className="flex items-center justify-center"
+          className="flex items-center justify-center gap-2"
           style={{ height: SVG_H }}
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
           data-testid="price-chart-loading"
         >
-          <Loader2 size={20} className="animate-spin text-brand-400/60" />
+          <Loader2
+            size={20}
+            className="animate-spin motion-reduce:animate-none text-brand-400/60"
+            aria-hidden="true"
+          />
+          <span className="sr-only">Loading price history</span>
         </div>
       ) : error ? (
         <div
@@ -372,7 +380,7 @@ export function PriceHistoryChart({
                 return (
                   <tr
                     key={i}
-                    className="border-t border-white/5 hover:bg-white/5 transition-colors"
+                    className="border-t border-white/5 hover:bg-white/5 transition-colors motion-reduce:transition-none"
                     data-testid="price-history-row"
                   >
                     <td className="py-2 text-white/50 font-mono">
@@ -419,7 +427,7 @@ export function PriceHistoryChart({
           {hasMoreRows && (
             <button
               onClick={() => setTableExpanded((v) => !v)}
-              className="mt-2 w-full flex items-center justify-center gap-1 text-[10px] text-white/30 hover:text-white/60 transition-colors py-1"
+              className="mt-2 w-full flex items-center justify-center gap-1 text-[10px] text-white/30 hover:text-white/60 transition-colors motion-reduce:transition-none py-1"
               aria-expanded={tableExpanded}
               data-testid="price-table-expand-btn"
             >

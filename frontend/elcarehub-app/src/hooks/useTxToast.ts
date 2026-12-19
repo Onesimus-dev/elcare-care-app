@@ -18,16 +18,16 @@
 
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef } from "react";
 import { useToast } from "@/components/ToastProvider";
-import { getReadableErrorMessage, isUserRejectionError } from "@/lib/errors";
+import { useStatusAnnouncer } from "@/components/StatusAnnouncer";
+import { getReadableErrorMessage } from "@/lib/errors";
 import { config } from "@/lib/config";
 import {
   useTxLifecycle,
   txActionLabel,
   TxState,
   extractTxHash,
-  classifyTxError,
 } from "./useTxLifecycle";
 import { isValidTxHash } from "@/lib/txLookup";
 import { t, type TranslationKey } from "@/lib/i18n";
@@ -167,6 +167,73 @@ export function buildTxSuccessMessage(
   return `${base} ${txSuccessGuidance(action)}${suffix}`;
 }
 
+// ── Screen-reader announcement mapping ───────────────────────
+//
+// Issue #1229: transaction progress must be announced to assistive tech
+// without spamming on every polling tick. Each lifecycle state maps to a
+// single announcement (polite for progress, assertive for decisive
+// outcomes), and we de-duplicate by announcement key so repeated polling
+// updates (e.g. confirming → confirming) never re-announce.
+
+type AnnouncementPoliteness = "polite" | "assertive";
+
+interface TxAnnouncement {
+  key: string;
+  message: string;
+  politeness: AnnouncementPoliteness;
+}
+
+function buildTxAnnouncement(
+  state: TxState,
+  action: string,
+  errorMessage?: string
+): TxAnnouncement | null {
+  const label = capitalizeFirst(txActionLabel(action));
+
+  switch (state) {
+    case "idle":
+      return null;
+    case "simulating":
+      return {
+        key: "start",
+        message: `${label}: starting transaction…`,
+        politeness: "polite",
+      };
+    case "signing":
+      return {
+        key: "signing",
+        message: `${label}: awaiting wallet signature…`,
+        politeness: "polite",
+      };
+    case "broadcasting":
+      return {
+        key: "broadcasting",
+        message: `${label}: submitted to the network, waiting for confirmation…`,
+        politeness: "polite",
+      };
+    case "confirming":
+    case "indexer_pending":
+      // Both are polling states — announce once, never on every poll.
+      return {
+        key: "confirming",
+        message: `${label}: confirming on the ledger…`,
+        politeness: "polite",
+      };
+    case "success":
+      return {
+        key: "success",
+        message: `${label} confirmed.`,
+        politeness: "polite",
+      };
+    case "error":
+      return {
+        key: "error",
+        message: errorMessage ?? `${label} failed. Please try again.`,
+        politeness: "assertive",
+      };
+  }
+}
+
 // ── Map TxState → legacy TxLifecyclePhase ────────────────────
 
 function toPhase(state: TxState): TxLifecyclePhase {
@@ -186,12 +253,18 @@ function toPhase(state: TxState): TxLifecyclePhase {
 
 export function useTxToast(): UseTxToastResult {
   const { pushToast } = useToast();
+  const { announce } = useStatusAnnouncer();
   // Delegate all lifecycle tracking to useTxLifecycle.
   // Disable sessionStorage persistence here — useTxToast callers that want
   // persistence should use useTxLifecycle directly.
   const { txState, run: lifecycleRun } = useTxLifecycle({
     persistKey: null,
   });
+
+  // Tracks the last announcement key emitted for the current run so repeated
+  // polling updates (confirming → confirming, indexer_pending → confirming)
+  // never re-announce the same state.
+  const lastAnnouncedKeyRef = useRef<string | null>(null);
 
   const run = useCallback(
     async <T>(
@@ -205,11 +278,25 @@ export function useTxToast(): UseTxToastResult {
         errorDurationMs = 6_000,
       } = opts;
 
-      // Toast: building
-      pushToast(`${action}: building transaction…`, "info");
+      lastAnnouncedKeyRef.current = null;
+
+      const emitAnnouncement = (
+        state: TxState,
+        errorMessage?: string
+      ): void => {
+        const announcement = buildTxAnnouncement(state, action, errorMessage);
+        if (!announcement) return;
+        if (lastAnnouncedKeyRef.current === announcement.key) return;
+        lastAnnouncedKeyRef.current = announcement.key;
+        announce(announcement.message, announcement.politeness);
+      };
+
+      // Start announcement (polite) — covers the "building" phase.
+      emitAnnouncement("simulating");
 
       // Toast: awaiting signature (just before we call fn)
       pushToast(`${action}: awaiting wallet signature…`, "info");
+      emitAnnouncement("signing");
 
       const result = await lifecycleRun(
         async () => {
@@ -224,13 +311,19 @@ export function useTxToast(): UseTxToastResult {
         const { error } = txState;
         if (error) {
           if (error.category === "wallet_rejection") {
-            pushToast(`${action} cancelled — you rejected the request.`, "error", errorDurationMs);
+            const cancelMsg = `${action} cancelled — you rejected the request.`;
+            pushToast(cancelMsg, "error", errorDurationMs);
+            // Assertive: user-initiated cancellation is a decisive outcome.
+            lastAnnouncedKeyRef.current = null;
+            emitAnnouncement("error", cancelMsg);
           } else {
             const msg = getReadableErrorMessage(
               error.originalError ?? error.message,
               `${action} failed. Please try again.`
             );
             pushToast(msg, "error", errorDurationMs);
+            lastAnnouncedKeyRef.current = null;
+            emitAnnouncement("error", msg);
           }
         }
         return null;
@@ -238,16 +331,18 @@ export function useTxToast(): UseTxToastResult {
 
       // Toast: broadcasting — note that the UI updates after ledger confirmation
       pushToast(`${action}: broadcasting to the network — this page will update once the ledger confirms…`, "info");
+      emitAnnouncement("broadcasting");
 
       // Build success message — localized, outcome-specific next action,
       // explorer link preserved when a tx hash is available.
       const txHash = extractTxHash(result);
       const successMsg = buildTxSuccessMessage(action, txHash, successMessage);
       pushToast(successMsg, "success", successDurationMs);
+      emitAnnouncement("success");
 
       return result;
     },
-    [pushToast, lifecycleRun, txState]
+    [pushToast, announce, lifecycleRun, txState]
   );
 
   return {

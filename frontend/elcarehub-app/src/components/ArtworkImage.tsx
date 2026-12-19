@@ -13,6 +13,7 @@ import Image from "next/image";
 import { ArtworkMetadata, getGatewayUrls } from "@/lib/ipfs";
 import { WifiOff, RefreshCw } from "lucide-react";
 import { useLocale } from "@/hooks/useLocale";
+import { getArtworkAltText } from "@/lib/altText";
 
 /** How many times an artwork image will attempt to reload before giving up. */
 const DEFAULT_MAX_RETRIES = 2;
@@ -110,17 +111,14 @@ export function ArtworkImage({
 
   const hasRetriesRemaining = retryCount < maxRetries;
 
-  // Loading state
+  // Loading state — purely decorative placeholder, hidden from assistive tech
   if (isLoading) {
-    const loadingLabel = t("loading") || "Loading artwork";
     return (
       <div
         className={`flex h-full w-full items-center justify-center ${bgColor} animate-pulse ${className}`}
-        aria-label={loadingLabel}
+        aria-hidden="true"
         data-testid="artwork-loading"
-      >
-        <span className="sr-only">{loadingLabel}…</span>
-      </div>
+      />
     );
   }
 
@@ -157,7 +155,7 @@ export function ArtworkImage({
   if (currentImageUrl && !allGatewaysExhausted) {
     const altText = metadata?.isDecorativeImage
       ? ""
-      : (metadata?.altText ?? metadata?.title ?? `Artwork #${fallbackId}`);
+      : getArtworkAltText(metadata, fallbackId);
 
     return (
       <div className={`relative ${aspectRatio} overflow-hidden ${bgColor} ${className}`}>

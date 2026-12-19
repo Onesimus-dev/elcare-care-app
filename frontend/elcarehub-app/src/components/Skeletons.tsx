@@ -28,7 +28,7 @@ export function ListingCardSkeleton() {
     // exposes a single role="status" announcement (see ListingCardGridSkeleton).
     <div
       aria-hidden="true"
-      className="flex flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm animate-pulse"
+      className="flex flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm motion-safe:animate-pulse"
     >
       {/* Image placeholder — aspect-square matches the real ListingCard */}
       <div className="aspect-square bg-gray-100" />
@@ -45,7 +45,7 @@ export function AuctionCardSkeleton() {
   return (
     <div
       aria-hidden="true"
-      className="rounded-2xl border border-gray-100 bg-white shadow-sm overflow-hidden animate-pulse"
+      className="rounded-2xl border border-gray-100 bg-white shadow-sm overflow-hidden motion-safe:animate-pulse"
     >
       {/* Image placeholder — aspect-square matches real AuctionCard */}
       <div className="aspect-square bg-gray-100" />
@@ -62,7 +62,7 @@ export function FeaturedListingSkeleton() {
   return (
     <div
       aria-hidden="true"
-      className="relative aspect-[4/5] overflow-hidden rounded-2xl animate-pulse bg-gray-100"
+      className="relative aspect-[4/5] overflow-hidden rounded-2xl motion-safe:animate-pulse bg-gray-100"
     />
   );
 }

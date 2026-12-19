@@ -18,6 +18,7 @@
 
 import React, { useState, useCallback } from "react";
 import { Share2, Check, Copy } from "lucide-react";
+import { getArtworkAltText } from "@/lib/artworkAltText";
 
 // ── Twitter icon (not in lucide-react v0.396) ─────────────────────────────────
 
@@ -56,10 +57,22 @@ export interface SocialShareProps {
   price?: string;
   url?: string;
   className?: string;
+  /** Artist name used to build descriptive alt text for preview imagery. */
+  artist?: string;
+  /** Optional preview image URL rendered alongside the share buttons. */
+  imageUrl?: string;
 }
 
-export function SocialShare({ title, price = "", url, className = "" }: SocialShareProps) {
+export function SocialShare({
+  title,
+  price = "",
+  url,
+  className = "",
+  artist,
+  imageUrl,
+}: SocialShareProps) {
   const [copied, setCopied] = useState(false);
+  const previewAlt = getArtworkAltText({ title, artist });
 
   const resolveUrl = useCallback((): string => {
     if (url) return url;
@@ -89,6 +102,15 @@ export function SocialShare({ title, price = "", url, className = "" }: SocialSh
       className={`flex items-center gap-2 ${className}`}
       data-testid="social-share"
     >
+      {imageUrl && (
+        <img
+          src={imageUrl}
+          alt={previewAlt}
+          data-testid="share-preview-image"
+          className="h-11 w-11 rounded-xl object-cover border border-white/10"
+        />
+      )}
+
       {/* Twitter / X */}
       <button
         type="button"
@@ -112,12 +134,12 @@ export function SocialShare({ title, price = "", url, className = "" }: SocialSh
       >
         {copied ? (
           <>
-            <Check size={14} className="text-mint-400" />
+            <Check size={14} className="text-mint-400" aria-hidden="true" />
             <span className="text-mint-400">Copied!</span>
           </>
         ) : (
           <>
-            <Copy size={14} className="text-white/60" />
+            <Copy size={14} className="text-white/60" aria-hidden="true" />
             <span className="text-white/60 hidden sm:inline">Copy link</span>
           </>
         )}

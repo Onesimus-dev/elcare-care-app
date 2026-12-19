@@ -9,10 +9,17 @@ interface Toast {
   id: string;
   message: string;
   type: ToastType;
+  /** Optional stable key used to deduplicate repeated announcements (e.g. polling updates). */
+  dedupeKey?: string;
 }
 
 interface ToastContextValue {
-  pushToast: (message: string, type?: ToastType, durationMs?: number) => void;
+  pushToast: (
+    message: string,
+    type?: ToastType,
+    durationMs?: number,
+    options?: { dedupeKey?: string }
+  ) => void;
   /** Remove a specific notification by id. Does not affect transaction state. */
   dismissToast: (id: string) => void;
 }
@@ -42,9 +49,21 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const pushToast = useCallback(
-    (message: string, type: ToastType = "info", durationMs = 5000) => {
+    (
+      message: string,
+      type: ToastType = "info",
+      durationMs = 5000,
+      options?: { dedupeKey?: string }
+    ) => {
+      const dedupeKey = options?.dedupeKey;
       const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-      setToasts((prev) => [...prev, { id, message, type }]);
+      setToasts((prev) => {
+        // Repeated polling updates with the same key must not re-announce.
+        if (dedupeKey && prev.some((toast) => toast.dedupeKey === dedupeKey)) {
+          return prev;
+        }
+        return [...prev, { id, message, type, dedupeKey }];
+      });
       window.setTimeout(() => removeToast(id), durationMs);
     },
     [removeToast]
@@ -68,16 +87,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         content below it.  Each individual toast re-enables pointer events for
         itself so the dismiss button and any links inside remain clickable.
       */}
-      <div
-        aria-live="polite"
-        aria-atomic="false"
-        className="pointer-events-none fixed right-4 top-20 z-[100] flex w-full max-w-sm flex-col gap-2"
-      >
+      <div className="pointer-events-none fixed right-4 top-20 z-[100] flex w-full max-w-sm flex-col gap-2">
         {toasts.map((toast) => (
           <div
             key={toast.id}
             className={`pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 shadow-lg ${toastClasses(toast.type)}`}
             role={toast.type === "error" ? "alert" : "status"}
+            aria-live={toast.type === "error" ? "assertive" : "polite"}
+            aria-atomic="true"
           >
             <span className="mt-0.5" aria-hidden="true">{iconForType(toast.type)}</span>
             <p className="flex-1 text-sm">{toast.message}</p>

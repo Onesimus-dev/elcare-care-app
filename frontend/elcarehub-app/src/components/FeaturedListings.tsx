@@ -12,6 +12,7 @@ import { Listing } from "@/lib/contract";
 import { DEFAULT_TOKEN, getTokenConfigByAddress } from "@/config/tokens";
 import { formatTokenAmount } from "@/lib/amount";
 import { fetchMetadata, cidToGatewayUrl, ArtworkMetadata } from "@/lib/ipfs";
+import { getArtworkAltText } from "@/lib/altText";
 import { ArrowRight, ChevronLeft, ChevronRight, Tag, Eye } from "lucide-react";
 import { FeaturedListingSkeleton } from "./Skeletons";
 
@@ -50,6 +51,12 @@ export function FeaturedListings() {
   const resolveImageUrl = useCallback(
     (item: EnrichedItem): string =>
       failedImages[item.listing.listing_id] ? IMAGE_FALLBACK_SRC : item.imageUrl,
+    [failedImages]
+  );
+
+  const isPlaceholderImage = useCallback(
+    (item: EnrichedItem): boolean =>
+      failedImages[item.listing.listing_id] || item.imageUrl === IMAGE_FALLBACK_SRC,
     [failedImages]
   );
 
@@ -210,7 +217,15 @@ export function FeaturedListings() {
                       <div className="relative aspect-[4/5] overflow-hidden rounded-2xl corner-accent">
                         <Image
                           src={resolveImageUrl(item)}
-                          alt={item.metadata?.title ?? `Artwork #${item.listing.listing_id}`}
+                          alt={
+                            isPlaceholderImage(item)
+                              ? ""
+                              : getArtworkAltText({
+                                  title: item.metadata?.title,
+                                  artist: item.metadata?.artist,
+                                })
+                          }
+                          aria-hidden={isPlaceholderImage(item) ? "true" : undefined}
                           fill
                           className="object-cover transition-transform duration-700 group-hover:scale-110"
                           unoptimized
@@ -266,7 +281,15 @@ export function FeaturedListings() {
                 >
                   <Image
                     src={resolveImageUrl(item)}
-                    alt={item.metadata?.title ?? `Artwork #${item.listing.listing_id}`}
+                    alt={
+                      isPlaceholderImage(item)
+                        ? ""
+                        : getArtworkAltText({
+                            title: item.metadata?.title,
+                            artist: item.metadata?.artist,
+                          })
+                    }
+                    aria-hidden={isPlaceholderImage(item) ? "true" : undefined}
                     fill
                     className="object-cover"
                     unoptimized
