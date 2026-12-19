@@ -94,6 +94,15 @@ Essential feedback (error states, focus indicators) remains visible without anim
 
 ---
 
+## Audit verification checklist
+
+- **Route change announcements (#1228):** `RouteChangeAnnouncer` announces client-side App Router navigations once per route change using `#main-content h1`, falling back to `document.title` and `pathname`, and suppresses duplicate announcements for in-page updates.
+- **Color contrast (#1227):** Run `npm run test:a11y` and `tests/e2e/a11y.spec.ts` to verify no serious or critical contrast violations; status indicators must include textual labels rather than relying on color alone.
+- **Modal focus restoration (#1224):** Modals use `useModalA11y` to trap focus while open, close on `Escape` where non-destructive, and restore focus to the opener element on cancel, confirm, or overlay dismissal.
+- **Form label associations (#1223):** Wallet, listing, offer, launchpad, moderation, and support forms must associate every control with a visible `<label>` or explicit accessible name, including prefix/suffix and currency inputs.
+
+---
+
 ## Integration with tests
 
 ```bash
