@@ -201,6 +201,30 @@ npm run backfill-metadata -- --force
 
 ---
 
+## E. IPFS Metadata Cache Policy
+
+> **Issue #1270.** Source of truth: [`indexer/src/ipfs-cache.ts`](../../indexer/src/ipfs-cache.ts),
+> [`indexer/src/ipfs-backpressure.ts`](../../indexer/src/ipfs-backpressure.ts), and
+> [`docs/runbooks/cache-ttl-reference.md`](./cache-ttl-reference.md).
+
+| Policy area | Rule |
+|---|---|
+| **Cache keys** | HTTP response cache uses `cache:/ipfs/<cid>`. Database-backed metadata cache is keyed by normalized CID so invalidation targets only the affected metadata record. |
+| **TTL** | `GET /ipfs/:cid` HTTP response cache TTL is **300 s** (5 min). See `cache-ttl-reference.md` for full route TTLs. |
+| **Negative caching** | Transient upstream failures (5xx / timeouts / rate limits) must not be cached permanently; backpressure prevents stampeding retries during Pinata outages. |
+| **Image & payload size limits** | Oversized or non-JSON metadata payloads are rejected before entering the cache to protect Redis and database memory. |
+| **Revalidation** | After a Pinata outage or metadata version update, revalidation fetches fresh metadata by CID and updates the cached entry atomically without dropping unrelated listing or collection state. |
+| **Operator invalidation** | Invalidate **only** the targeted `cache:/ipfs/<cid>` key (never `FLUSHDB` or wildcard deletes over listing/collection keys). |
+
+### Related tests
+
+- [`indexer/src/__tests__/ipfs-cache.test.ts`](../../indexer/src/__tests__/ipfs-cache.test.ts)
+- [`indexer/src/__tests__/ipfs-backpressure.test.ts`](../../indexer/src/__tests__/ipfs-backpressure.test.ts)
+- [`indexer/src/__tests__/token-metadata-versioning.test.ts`](../../indexer/src/__tests__/token-metadata-versioning.test.ts)
+- [`indexer/src/__tests__/cache-invalidation.test.ts`](../../indexer/src/__tests__/cache-invalidation.test.ts)
+
+---
+
 ## Verification After Recovery
 
 ```bash

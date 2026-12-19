@@ -149,6 +149,29 @@ Copy this into the PR description when a change touches an owned surface:
 
 ---
 
+## 5.5 OpenAPI Change Review Checklist
+
+> **Issue #1264.** Use this checklist whenever a PR modifies `indexer/src/api/**`,
+> Zod query/response schemas, or `indexer/openapi.json` / `indexer/openapi.yaml`.
+> Automated contract checks live in [`indexer/src/__tests__/openapi.test.ts`](../indexer/src/__tests__/openapi.test.ts)
+> and drift verification runs via `cd indexer && npm run check-openapi` (wrapping [`scripts/check-openapi.sh`](../scripts/check-openapi.sh)).
+
+| Area | Review rule | Breaking? | Required action |
+|---|---|---|---|
+| **Route removal / rename** | Removing or renaming a path or HTTP method breaks existing clients. | Yes | Deprecate first (§4), mark `deprecated: true` in OpenAPI, or introduce a new major version. |
+| **Request body / query params** | Making an optional field required, tightening regex/min/max bounds, or removing a parameter. | Yes | Add a migration note and compatibility test; keep old parameter accepted during the deprecation window. |
+| **Response fields** | Removing/renaming a field, changing its type/format/units (e.g. stroops vs decimal string), or making a nullable field non-nullable. | Yes | Update V1 Zod contract only in a new major version, or keep the legacy field as an alias during overlap. |
+| **Enums & status codes** | Adding a new enum value clients may switch on (e.g. `status`), or changing an endpoint's documented HTTP status code. | Yes (strict clients) | Document in `CHANGELOG.md` one release ahead and verify contract tests pass. |
+| **Pagination** | Changing default `limit`, maximum `limit`, cursor encoding, or `sort` default ordering. | Yes | Link to `indexer/docs/pagination-defaults.md` and add a compatibility test in `openapi.test.ts`. |
+| **Error schema** | Changing the `error` envelope shape or renaming an error `code`. | Yes | Update `indexer/docs/error-response-examples.md` and verify error-schema tests. |
+| **Authentication** | Adding/removing bearer/operator auth requirements or changing header names. | Yes | Update OpenAPI `securitySchemes`, notify consumers, and add auth regression tests. |
+
+- [ ] `cd indexer && npm run generate-openapi` was run and `npm run check-openapi` passes with zero drift.
+- [ ] Every breaking change above is linked to a compatibility test or migration note in the PR description.
+- [ ] `COMPATIBILITY.md` and `CHANGELOG.md` reflect the change.
+
+---
+
 ## 6. Review and revert
 
 **Reviewing.** Check the mechanism table at the top against
