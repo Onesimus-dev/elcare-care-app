@@ -279,8 +279,10 @@ client is `subscribeToEvents` in `frontend/elcarehub-app/src/lib/indexer.ts`.
 - [ ] On `REORG` / `REORG_ENTITY`: drop or refetch every cached entity whose
       ledger is greater than `safeLedger` (or `from_ledger`). For
       `REORG_ENTITY`, refetch the named `entityType`/`entityId` from REST.
-- [ ] On `CRITICAL_REORG`: the poller has **halted** until an operator calls
-      `POST /admin/reorg-recovery`. Show a persistent "data may be stale"
+- [ ] On `CRITICAL_REORG`: the poller has **halted** until an operator completes
+      the manual deep-reorg recovery procedure (see
+      `docs/runbooks/reorganization.md` § B — no API recovery route is
+      registered in this version). Show a persistent "data may be stale"
       banner, keep the connection open, and do not keep refetching in a loop.
 - [ ] Do not "undo" frames locally. Always re-read the server's truth from
       REST.

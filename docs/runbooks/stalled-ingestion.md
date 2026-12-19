@@ -180,13 +180,13 @@ curl http://localhost:4000/health | jq '.checks.database'
 ## C. Re-org Loop
 
 ### Symptoms
-- Logs show: `Re-org detected at ledger X`, `Rolling back events from ledger Y to Z`, repeated every few seconds
-- Metric: `indexer_sync_latency_ledgers` oscillates instead of converging to 0
+- Logs show `Chain re-org detected` followed by `Reorg: rolling back` / `Reorg: rollback complete`, repeated every few seconds
+- Metric: `elcarehub_sync_lag_ledgers` oscillates instead of converging to 0
 
 ### Root Causes
 | Cause | Diagnostic | Fix |
 |---|---|---|
-| Deep reorg (> MAX_ROLLBACK_DEPTH) | Check `_pollerHalted` in logs | Manual recovery via `POST /admin/reorg-recovery` |
+| Deep reorg (> MAX_ROLLBACK_DEPTH) | Log `CRITICAL: Re-org depth exceeds MAX_ROLLBACK_DEPTH — halting poller`; SSE `CRITICAL_REORG` | Manual recovery — see [`reorganization.md`](./reorganization.md) § B (no API resume route exists in this version) |
 | Wrong network RPC | `STELLAR_NETWORK_PASSPHRASE` mismatch | Verify passphrase matches RPC network |
 | Corrupted SyncState | `lastLedgerHash` doesn't exist on network | Reset to safe ledger (see below) |
 
@@ -198,39 +198,36 @@ Wait 2-3 poll cycles. The indexer auto-recovers from reorgs ≤ 100 ledgers dept
 # Monitor logs for rollback completion
 docker compose logs -f indexer | grep -iE 'rollback|reorg'
 
-# Expected pattern:
-# [info] Re-org detected at ledger 145020
-# [info] Rolling back events from ledger 145015 to 145020
-# [info] Rollback complete. Resuming from safe ledger 145014
-# [info] Processed ledger window [145015, 145030]
+# Expected pattern (structured logger fields abbreviated):
+# [warn] Chain re-org detected {ledger: 145020, dbHash: a1b2c3..., networkHash: d4e5f6...}
+# [warn] Reorg: rolling back {safeAtLedger: 145015}
+# [info] Reorg: rollback complete {resumeFromLedger: 145016, durationSeconds: 0.412}
+# subsequent poll cycles: ledger cursor advancing again
 ```
 
 ### Recovery Steps (Deep Reorg — Poller Halted)
 
+The halt flag is held in process memory and is **not** exposed in `/health` or
+`/readyz`. The authoritative signals are the
+`CRITICAL: Re-org depth exceeds MAX_ROLLBACK_DEPTH — halting poller` log line
+and the `CRITICAL_REORG` SSE frame.
+
+> There is no `POST /admin/reorg-recovery` route registered in
+> `indexer/src/api/routes.ts` in this version despite references in halt
+> messages. The only supported deep-reorg recovery is the manual fork-point +
+> SQL rollback + process-restart procedure in
+> [`reorganization.md`](./reorganization.md) § B.
+
 ```bash
-# 1. Confirm halt state
-curl http://localhost:4000/health/details \
-  -H "Authorization: Bearer $HEALTH_DETAILS_TOKEN" \
-  | jq '.pollerStatus'
-# Expected: {"running": false, "halted": true, "reason": "deep_reorg"}
+# 1. Identify safe rollback point
+# Walk stored LedgerCheckpoint hashes backwards against the network hashes —
+# full procedure in reorganization.md § B Step 1.
 
-# 2. Identify safe rollback point
-# Check Stellar network for ledger hash at depth 50
-stellar rpc --rpc-url $STELLAR_RPC_URL getLedger --sequence <currentTip - 50>
+# 2. After the manual DB rollback commits, restart the indexer process.
+# The halt flag is in-memory; the restart also resumes polling from the reset
+# SyncState/TrackedContract cursors. Do NOT restart before the rollback commits.
 
-# 3. Execute admin recovery (resets poller to safe ledger)
-curl -X POST http://localhost:4000/admin/reorg-recovery \
-  -H "Authorization: Bearer $HEALTH_DETAILS_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "targetLedger": <safeLedger>,
-    "targetHash": "<ledgerHash>",
-    "reason": "deep_reorg_operator_recovery"
-  }'
-
-# Expected: {"success": true, "pollerRestarted": true, "rolledBackTo": <safeLedger>}
-
-# 4. Verify poller resumed
+# 3. Verify poller resumed
 watch -n 2 'curl -s http://localhost:4000/metrics | grep indexer_latest_ledger_processed'
 ```
 
