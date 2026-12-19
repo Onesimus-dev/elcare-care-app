@@ -4,7 +4,7 @@
 
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useCreateListing, useUpdateListing } from "@/hooks/useMarketplace";
 import { useWalletContext } from "@/context/WalletContext";
 import { Upload, CheckCircle, Loader2, Save, ShieldCheck, ShieldAlert, X } from "lucide-react";
@@ -313,6 +313,60 @@ export function ListingForm({ listing, onSuccess, onCancel }: ListingFormProps) 
   const [isCheckingApproval, setIsCheckingApproval] = useState(false);
   const [isApprovingMarketplace, setIsApprovingMarketplace] = useState(false);
   const [approvalError, setApprovalError] = useState<string | null>(null);
+
+  // ── Mobile viewport / virtual keyboard handling (Issue #1234) ─────────
+  // On narrow (320px) and short viewports the virtual keyboard can cover
+  // focused inputs and push the submit controls out of reach. We track the
+  // visual viewport height and scroll the focused field into view above the
+  // keyboard, and keep the action bar sticky within the reduced viewport.
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const actionBarRef = useRef<HTMLDivElement | null>(null);
+  const [keyboardInset, setKeyboardInset] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const vv = window.visualViewport;
+    const updateInset = () => {
+      if (!vv) {
+        setKeyboardInset(0);
+        return;
+      }
+      // Height of the layout viewport that is hidden by the keyboard.
+      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      setKeyboardInset(inset);
+    };
+
+    updateInset();
+    vv?.addEventListener("resize", updateInset);
+    vv?.addEventListener("scroll", updateInset);
+    window.addEventListener("resize", updateInset);
+    window.addEventListener("orientationchange", updateInset);
+
+    return () => {
+      vv?.removeEventListener("resize", updateInset);
+      vv?.removeEventListener("scroll", updateInset);
+      window.removeEventListener("resize", updateInset);
+      window.removeEventListener("orientationchange", updateInset);
+    };
+  }, []);
+
+  // Scroll the focused control into view above the virtual keyboard.
+  const handleFocusCapture = useCallback((e: React.FocusEvent<HTMLFormElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    const tag = target.tagName;
+    if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") return;
+
+    // Defer so the browser has applied the keyboard-driven viewport change.
+    window.setTimeout(() => {
+      try {
+        target.scrollIntoView({ block: "center", behavior: "smooth" });
+      } catch {
+        target.scrollIntoView();
+      }
+    }, 120);
+  }, []);
 
   const tokenOptions = listing
     ? ensureTokenOption(availableTokens, form.tokenAddress)
@@ -625,12 +679,12 @@ export function ListingForm({ listing, onSuccess, onCancel }: ListingFormProps) 
 
   if (successId !== null) {
     return (
-      <div className="max-w-xl mx-auto flex flex-col items-center gap-6 rounded-3xl border border-green-100 bg-white p-12 text-center shadow-2xl shadow-green-900/5">
+      <div className="max-w-xl mx-auto flex flex-col items-center gap-6 rounded-3xl border border-green-100 bg-white p-6 sm:p-12 text-center shadow-2xl shadow-green-900/5">
         <div className="rounded-full bg-green-50 p-4">
           <CheckCircle size={56} className="text-green-500" />
         </div>
         <div className="space-y-2">
-          <h3 className="text-3xl font-display font-bold text-gray-900">
+          <h3 className="text-2xl sm:text-3xl font-display font-bold text-gray-900 break-words">
             Listing #{successId} {isEdit ? "Updated" : "Created"}!
           </h3>
           <p className="text-gray-500 font-inter">
@@ -674,17 +728,24 @@ export function ListingForm({ listing, onSuccess, onCancel }: ListingFormProps) 
   // ── Main render ───────────────────────────────────────────
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-8">
+    <div
+      className="max-w-3xl mx-auto px-3 sm:px-4 py-6 sm:py-8"
+      style={
+        keyboardInset > 0
+          ? { paddingBottom: `${keyboardInset + 96}px` }
+          : undefined
+      }
+    >
       {/* Draft restore banner (create mode only) */}
       {!isEdit && hasDraft && (
         <div
           role="alert"
           data-testid="draft-restore-banner"
-          className="mb-6 flex items-start justify-between gap-4 rounded-2xl border border-brand-100 bg-brand-50/60 px-5 py-4"
+          className="mb-6 flex flex-col sm:flex-row items-start justify-between gap-3 sm:gap-4 rounded-2xl border border-brand-100 bg-brand-50/60 px-4 sm:px-5 py-4"
         >
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-3 min-w-0">
             <Save size={18} className="mt-0.5 text-brand-500 shrink-0" />
-            <div>
+            <div className="min-w-0">
               <p className="text-sm font-bold text-brand-700">Unsaved draft found</p>
               <p className="text-xs text-brand-600 mt-0.5">
                 You have a saved listing draft, including your revenue split. Restore it or
@@ -692,7 +753,7 @@ export function ListingForm({ listing, onSuccess, onCancel }: ListingFormProps) 
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
             <button
               type="button"
               onClick={restoreDraft}
@@ -706,6 +767,7 @@ export function ListingForm({ listing, onSuccess, onCancel }: ListingFormProps) 
               onClick={discardDraft}
               className="rounded-xl border border-gray-200 px-3 py-2 text-xs font-bold text-gray-600 hover:bg-gray-50 transition-colors"
               data-testid="discard-draft-btn"
+              aria-label="Discard draft"
             >
               <X size={12} />
             </button>
@@ -713,20 +775,26 @@ export function ListingForm({ listing, onSuccess, onCancel }: ListingFormProps) 
         </div>
       )}
 
-      <div className="bg-white rounded-3xl shadow-2xl shadow-brand-900/5 border border-brand-100/50 p-6 md:p-10">
-        <header className="mb-10 text-center">
-          <h2 className="text-4xl font-display font-bold text-gray-900 mb-2">
+      <div className="bg-white rounded-3xl shadow-2xl shadow-brand-900/5 border border-brand-100/50 p-4 sm:p-6 md:p-10">
+        <header className="mb-6 sm:mb-10 text-center">
+          <h2 className="text-2xl sm:text-4xl font-display font-bold text-gray-900 mb-2 break-words">
             {isEdit ? "Refine Your Masterpiece" : "List Your Artwork"}
           </h2>
-          <p className="text-gray-500 font-inter">
+          <p className="text-gray-500 font-inter text-sm sm:text-base">
             {isEdit
               ? "Update your listing details to attract more buyers."
               : "Share your creative vision with collectors across the globe."}
           </p>
         </header>
 
-        <form onSubmit={handleSubmit} noValidate className="space-y-8">
-          <div className="grid gap-6 sm:grid-cols-2">
+        <form
+          ref={formRef}
+          onSubmit={handleSubmit}
+          onFocusCapture={handleFocusCapture}
+          noValidate
+          className="space-y-6 sm:space-y-8"
+        >
+          <div className="grid gap-5 sm:gap-6 sm:grid-cols-2">
 
             {/* Metadata CID */}
             <div className="sm:col-span-2 space-y-2">
@@ -747,7 +815,7 @@ export function ListingForm({ listing, onSuccess, onCancel }: ListingFormProps) 
                     ? "err-metadata-cid"
                     : "hint-metadata-cid"
                 }
-                className={`w-full rounded-2xl border px-5 py-4 text-base font-mono focus:outline-none transition-all shadow-sm ${
+                className={`w-full rounded-2xl border px-4 sm:px-5 py-3.5 sm:py-4 text-base font-mono focus:outline-none transition-all shadow-sm ${
                   shouldShowError("metadataCid") && errors.metadataCid
                     ? "border-red-400 bg-red-50/40 focus:border-red-500"
                     : "border-gray-200 bg-gray-50/50 focus:border-brand-500 focus:bg-white"
@@ -785,7 +853,7 @@ export function ListingForm({ listing, onSuccess, onCancel }: ListingFormProps) 
                 onBlur={() => markTouched("collectionAddress")}
                 aria-invalid={shouldShowError("collectionAddress") && !!errors.collectionAddress}
                 aria-describedby={errors.collectionAddress ? "err-collection" : undefined}
-                className={`w-full rounded-2xl border px-5 py-4 text-base focus:outline-none transition-all shadow-sm font-inter ${
+                className={`w-full rounded-2xl border px-4 sm:px-5 py-3.5 sm:py-4 text-base focus:outline-none transition-all shadow-sm font-inter ${
                   shouldShowError("collectionAddress") && errors.collectionAddress
                     ? "border-red-400 bg-red-50/40 focus:border-red-500"
                     : "border-gray-200 bg-gray-50/50 focus:border-brand-500 focus:bg-white"
@@ -803,75 +871,9 @@ export function ListingForm({ listing, onSuccess, onCancel }: ListingFormProps) 
             {!isEdit && isValidStellarAddress(form.collectionAddress.trim()) && (
               <div className="sm:col-span-2">
                 {isCheckingApproval ? (
-                  <div className="flex items-center gap-2 rounded-2xl bg-gray-50 border border-gray-200 px-5 py-3 text-sm text-gray-500 font-inter">
+                  <div className="flex items-center gap-2 rounded-2xl bg-gray-50 border border-gray-200 px-4 sm:px-5 py-3 text-sm text-gray-500 font-inter">
                     <Loader2 size={15} className="animate-spin shrink-0" />
                     Checking marketplace approval…
                   </div>
                 ) : approvalStatus === true ? (
                   <div
-                    role="status"
-                    className="flex items-center gap-2 rounded-2xl bg-green-50 border border-green-200 px-5 py-3 text-sm font-semibold text-green-700 font-inter"
-                  >
-                    <ShieldCheck size={16} className="shrink-0" />
-                    Marketplace is approved to transfer tokens from this collection.
-                  </div>
-                ) : approvalStatus === false ? (
-                  <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 space-y-3">
-                    <div className="flex items-start gap-2 text-sm text-amber-800 font-inter">
-                      <ShieldAlert size={16} className="shrink-0 mt-0.5" />
-                      <span>
-                        <strong className="font-bold">One-time approval required.</strong>{" "}
-                        Before listing, you need to allow the marketplace to transfer NFTs
-                        from this collection on your behalf. This is a single wallet
-                        transaction — you won&apos;t need to do it again for this collection.
-                      </span>
-                    </div>
-                    {approvalError && (
-                      <p className="text-xs text-red-600 font-inter" role="alert">
-                        {approvalError}
-                      </p>
-                    )}
-                    <GuardButton
-                      type="button"
-                      onClick={handleApproveMarketplace}
-                      disabled={isApprovingMarketplace}
-                      actionName="to approve the marketplace"
-                      className="flex items-center gap-2 rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-amber-700 disabled:opacity-50 transition-all"
-                    >
-                      {isApprovingMarketplace ? (
-                        <>
-                          <Loader2 size={14} className="animate-spin" />
-                          Approving…
-                        </>
-                      ) : (
-                        <>
-                          <ShieldCheck size={14} />
-                          Approve Marketplace
-                        </>
-                      )}
-                    </GuardButton>
-                  </div>
-                ) : null}
-              </div>
-            )}
-
-            {/* NFT Token ID */}
-            <div className="sm:col-span-2 space-y-2">
-              <label className="block text-sm font-bold text-gray-950 uppercase tracking-wider font-inter">
-                NFT Token ID *
-              </label>
-              <input
-                type="number"
-                min={0}
-                step={1}
-                value={form.nftTokenId}
-                onChange={(e) =>
-                  setForm({ ...form, nftTokenId: parseInt(e.target.value, 10) || 0 })
-                }
-                onBlur={() => markTouched("nftTokenId")}
-                aria-invalid={shouldShowError("nftTokenId") && !!errors.nftTokenId}
-                aria-describedby={errors.nftTokenId ? "err-tokenid" : undefined}
-                className={`w-full rounded-2xl border px-5 py-4 text-base focus:outline-none transition-all shadow-sm font-inter ${
-                  shouldShowError("nftTokenId") && errors.nftTokenId
-                    ? "border-red-400 bg-red-50/40 focus:border-red-500"
-                    : "border-gray-200 bg-gray-50/50 focus:border-brand-500 focus:bg-white"

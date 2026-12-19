@@ -184,6 +184,59 @@ export const translations = {
     offer_rejected_success: 'Offer rejected! Next: the offer status updates automatically once the indexer confirms.',
     purchase_success_status: 'Purchase successful! Next: find it under Profile → Purchased, or share it with collectors.',
     launchpad_deploy_success: 'Collection deployed! Next: share your collection link or start minting.',
+
+    // support
+    support_title: 'Support',
+    support_center: 'Help Center',
+    support_contact: 'Contact Support',
+    support_faq: 'Frequently Asked Questions',
+    support_submit_ticket: 'Submit a Ticket',
+    support_ticket_subject: 'Subject',
+    support_ticket_message: 'Message',
+    support_ticket_submitted: 'Your ticket has been submitted. Our team will respond shortly.',
+    support_ticket_error: 'We could not submit your ticket. Please try again.',
+    support_email_label: 'Email address',
+    support_response_time: 'Typical response time: 24–48 hours',
+    support_no_tickets: 'You have no support tickets yet.',
+    support_ticket_status_open: 'Open',
+    support_ticket_status_closed: 'Closed',
+
+    // privacy
+    privacy_title: 'Privacy Policy',
+    privacy_last_updated: 'Last updated',
+    privacy_intro: 'We respect your privacy and are committed to protecting your personal data.',
+    privacy_data_collected: 'Data We Collect',
+    privacy_data_use: 'How We Use Your Data',
+    privacy_data_sharing: 'Data Sharing',
+    privacy_cookies: 'Cookies',
+    privacy_your_rights: 'Your Rights',
+    privacy_contact: 'Privacy Questions',
+    privacy_accept: 'I understand',
+    privacy_consent_required: 'Please review and accept the privacy policy to continue.',
+
+    // moderation
+    moderation_title: 'Content Moderation',
+    moderation_report: 'Report Content',
+    moderation_report_submitted: 'Thank you — your report has been submitted for review.',
+    moderation_report_error: 'We could not submit your report. Please try again.',
+    moderation_reason_label: 'Reason for report',
+    moderation_reason_spam: 'Spam or misleading',
+    moderation_reason_inappropriate: 'Inappropriate content',
+    moderation_reason_copyright: 'Copyright infringement',
+    moderation_reason_other: 'Other',
+    moderation_details_label: 'Additional details',
+    moderation_status_pending: 'Under review',
+    moderation_status_actioned: 'Action taken',
+    moderation_status_dismissed: 'No action needed',
+    moderation_guidelines: 'Community Guidelines',
+    moderation_guidelines_intro: 'All listings and collections must follow our community guidelines.',
+    moderation_appeal: 'Appeal a Decision',
+    moderation_appeal_submitted: 'Your appeal has been submitted.',
+    moderation_restricted: 'This content has been restricted pending review.',
+    moderation_removed: 'This content has been removed for violating our guidelines.',
+
+    // generic fallback shown when a key has no translation in any locale
+    untranslated_fallback: 'Text unavailable',
   },
   sw: {
     // navigation — Swahili
@@ -351,6 +404,59 @@ export const translations = {
     offer_rejected_success: 'Ofa imekataliwa! Inayofuata: hali ya ofa husasishwa kiotomatiki indexer inapothibitisha.',
     purchase_success_status: 'Ununuzi umefanikiwa! Inayofuata: ipate chini ya Wasifu → Vilivyonunuliwa, au ishiriki na wakusanyaji.',
     launchpad_deploy_success: 'Mkusanyo umetumwa! Inayofuata: shiriki kiungo cha mkusanyo wako au anza kutoa NFT.',
+
+    // support
+    support_title: 'Msaada',
+    support_center: 'Kituo cha Msaada',
+    support_contact: 'Wasiliana na Msaada',
+    support_faq: 'Maswali Yanayoulizwa Mara kwa Mara',
+    support_submit_ticket: 'Tuma Tiketi',
+    support_ticket_subject: 'Mada',
+    support_ticket_message: 'Ujumbe',
+    support_ticket_submitted: 'Tiketi yako imetumwa. Timu yetu itakujibu hivi karibuni.',
+    support_ticket_error: 'Hatukuweza kutuma tiketi yako. Tafadhali jaribu tena.',
+    support_email_label: 'Barua pepe',
+    support_response_time: 'Muda wa kawaida wa kujibu: saa 24–48',
+    support_no_tickets: 'Bado huna tiketi za msaada.',
+    support_ticket_status_open: 'Wazi',
+    support_ticket_status_closed: 'Imefungwa',
+
+    // privacy
+    privacy_title: 'Sera ya Faragha',
+    privacy_last_updated: 'Ilisasishwa mwisho',
+    privacy_intro: 'Tunaheshimu faragha yako na tumejitolea kulinda taarifa zako binafsi.',
+    privacy_data_collected: 'Taarifa Tunazokusanya',
+    privacy_data_use: 'Jinsi Tunavyotumia Taarifa Zako',
+    privacy_data_sharing: 'Kushiriki Taarifa',
+    privacy_cookies: 'Vidakuzi',
+    privacy_your_rights: 'Haki Zako',
+    privacy_contact: 'Maswali ya Faragha',
+    privacy_accept: 'Nimeelewa',
+    privacy_consent_required: 'Tafadhali kagua na ukubali sera ya faragha ili kuendelea.',
+
+    // moderation
+    moderation_title: 'Udhibiti wa Maudiko',
+    moderation_report: 'Ripoti Maudiko',
+    moderation_report_submitted: 'Asante — ripoti yako imetumwa kwa ukaguzi.',
+    moderation_report_error: 'Hatukuweza kutuma ripoti yako. Tafadhali jaribu tena.',
+    moderation_reason_label: 'Sababu ya ripoti',
+    moderation_reason_spam: 'Barua taka au ya kupotosha',
+    moderation_reason_inappropriate: 'Maudiko yasiyofaa',
+    moderation_reason_copyright: 'Ukiukaji wa hakimiliki',
+    moderation_reason_other: 'Nyingine',
+    moderation_details_label: 'Maelezo ya ziada',
+    moderation_status_pending: 'Inakaguliwa',
+    moderation_status_actioned: 'Hatua imechukuliwa',
+    moderation_status_dismissed: 'Hakuna hatua inayohitajika',
+    moderation_guidelines: 'Miongozo ya Jamii',
+    moderation_guidelines_intro: 'Matangazo na makusanyo yote lazima yafuate miongozo ya jamii yetu.',
+    moderation_appeal: 'Kata rufaa dhidi ya Uamuzi',
+    moderation_appeal_submitted: 'Rufaa yako imetumwa.',
+    moderation_restricted: 'Maudiko haya yamezuiwa hadi ukaguzi ukamilike.',
+    moderation_removed: 'Maudiko haya yameondolewa kwa kukiuka miongozo yetu.',
+
+    // generic fallback shown when a key has no translation in any locale
+    untranslated_fallback: 'Maandishi hayapatikani',
   },
 } as const;
 
@@ -359,6 +465,39 @@ export const translations = {
 type EnKeys = keyof typeof translations.en;
 type SwKeys = keyof typeof translations.sw;
 export type TranslationKey = EnKeys | SwKeys;
+
+// ── Key parity (audit support) ────────────────────────────────
+
+/**
+ * Keys present in English but missing from Swahili.
+ * These intentionally fall back to English at runtime (see `t`).
+ * Kept empty by design — the parity test asserts this list stays empty
+ * unless a missing key is explicitly documented here with a fallback test.
+ */
+export const MISSING_SW_KEYS: TranslationKey[] = [];
+
+/**
+ * Keys present in Swahili but missing from English.
+ * Should always be empty — English is the source of truth.
+ */
+export const MISSING_EN_KEYS: TranslationKey[] = [];
+
+/**
+ * Returns the list of keys missing from `locale` relative to English.
+ * Useful for tests and CI checks that guard locale completeness.
+ */
+export function getMissingKeys(locale: Locale): TranslationKey[] {
+  const enKeys = Object.keys(translations.en) as TranslationKey[];
+  const localeMap = translations[locale] as Record<string, string>;
+  return enKeys.filter((key) => localeMap[key] === undefined);
+}
+
+/**
+ * Returns true when every supported locale contains the full English key set.
+ */
+export function hasKeyParity(): boolean {
+  return SUPPORTED_LOCALES.every((locale) => getMissingKeys(locale).length === 0);
+}
 
 // ── Locale persistence ────────────────────────────────────────
 
@@ -405,7 +544,8 @@ export function setLocale(locale: Locale): void {
 /**
  * Returns the translated string for `key` in the given `locale`.
  * Falls back to English if the key is missing in the requested locale.
- * Falls back to the key itself if even English is missing.
+ * Falls back to a human-readable placeholder if the key is missing
+ * everywhere — a raw translation key is never returned to users.
  *
  * @example
  *   t('buy_now')          // uses getLocale() — e.g. 'Nunua Sasa' in sw
@@ -420,6 +560,7 @@ export function t(key: TranslationKey, locale?: Locale): string {
   const enMap = translations.en as Record<string, string>;
   if (enMap[key] !== undefined) return enMap[key];
 
-  // Last resort: return the key itself
-  return key;
+  // Last resort: human-readable fallback (never expose the raw key)
+  const fallbackMap = translations[resolvedLocale] as Record<string, string>;
+  return fallbackMap.untranslated_fallback ?? translations.en.untranslated_fallback;
 }

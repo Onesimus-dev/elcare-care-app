@@ -61,6 +61,7 @@ import { formatDate } from "@/lib/format";
 import {
   ExpiryOption,
   ListingWizardDraft,
+  ListingWizardDraftLoadResult,
   loadListingWizardDraft,
   saveListingWizardDraft,
   clearListingWizardDraft,
@@ -240,38 +241,49 @@ export function ListingWizard({ onSuccess, onCancel }: ListingWizardProps) {
   const [successId, setSuccessId] = useState<number | null>(null);
 
   // ── Draft restore banner ──────────────────────────────────────────────────
-  const [hasDraft, setHasDraft] = useState(false);
+  // Draft lifetime: a draft is scoped to the connected wallet address and
+  // stored in this browser tab's sessionStorage only. It is cleared on
+  // successful submission or when the user explicitly discards it. Only
+  // non-sensitive form fields are persisted — never private keys, signatures,
+  // or signing payloads.
+  const [draftStatus, setDraftStatus] = useState<ListingWizardDraftLoadResult["status"]>("none");
+  const [draftRestored, setDraftRestored] = useState(false);
   const draftCheckedRef = useRef(false);
 
   useEffect(() => {
     if (!publicKey || draftCheckedRef.current) return;
     draftCheckedRef.current = true;
-    const draft = loadListingWizardDraft(publicKey);
-    if (draft) setHasDraft(true);
+    const result = loadListingWizardDraft(publicKey);
+    setDraftStatus(result.status);
   }, [publicKey]);
 
   const restoreDraft = useCallback(() => {
     if (!publicKey) return;
-    const draft = loadListingWizardDraft(publicKey);
-    if (!draft) return;
-    setForm(formFromDraft(draft, publicKey));
-    setStep(Math.min(Math.max(draft.step ?? 0, 0), STEPS.length - 1));
-    setHasDraft(false);
+    const result = loadListingWizardDraft(publicKey);
+    if (result.status !== "ok" || !result.draft) {
+      setDraftStatus(result.status);
+      return;
+    }
+    setForm(formFromDraft(result.draft, publicKey));
+    setStep(Math.min(Math.max(result.draft.step ?? 0, 0), STEPS.length - 1));
+    setDraftStatus("none");
+    setDraftRestored(true);
   }, [publicKey]);
 
   const discardDraft = useCallback(() => {
     if (!publicKey) return;
     clearListingWizardDraft(publicKey);
-    setHasDraft(false);
+    setDraftStatus("none");
+    setDraftRestored(false);
   }, [publicKey]);
 
   // Auto-save the draft on every change (skip while the restore banner is
   // still showing, so we don't clobber the saved draft before the user
   // chooses to restore or discard it).
   useEffect(() => {
-    if (!publicKey || hasDraft) return;
+    if (!publicKey || draftStatus !== "none") return;
     saveListingWizardDraft(publicKey, draftFromForm(step, form));
-  }, [publicKey, hasDraft, step, form]);
+  }, [publicKey, draftStatus, step, form]);
 
   // Default the first recipient to the connected wallet once it's known.
   useEffect(() => {
@@ -546,6 +558,8 @@ export function ListingWizard({ onSuccess, onCancel }: ListingWizardProps) {
     if (id !== null) {
       setSuccessId(id as number);
       clearListingWizardDraft(publicKey);
+      setDraftStatus("none");
+      setDraftRestored(false);
       posthog.capture("Listing Created", {
         listing_id: id,
         price_xlm: submissionPayload.price,
@@ -638,7 +652,7 @@ export function ListingWizard({ onSuccess, onCancel }: ListingWizardProps) {
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-8">
-      {hasDraft && (
+      {draftStatus === "ok" && (
         <div
           role="alert"
           data-testid="draft-restore-banner"
@@ -648,7 +662,10 @@ export function ListingWizard({ onSuccess, onCancel }: ListingWizardProps) {
             <Save size={18} className="mt-0.5 text-brand-500 shrink-0" />
             <div>
               <p className="text-sm font-bold text-brand-700">Unsaved listing draft found</p>
-              <p className="text-xs text-brand-600 mt-0.5">Resume where you left off, or start fresh.</p>
+              <p className="text-xs text-brand-600 mt-0.5">
+                Resume where you left off, or discard it to start fresh. Drafts are stored only in this browser tab
+                and are cleared after you publish.
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -664,6 +681,7 @@ export function ListingWizard({ onSuccess, onCancel }: ListingWizardProps) {
               type="button"
               onClick={discardDraft}
               data-testid="discard-draft-btn"
+              aria-label="Discard saved draft"
               className="rounded-xl border border-gray-200 px-3 py-2 text-xs font-bold text-gray-600 hover:bg-gray-50 transition-colors"
             >
               <X size={12} />
@@ -672,8 +690,62 @@ export function ListingWizard({ onSuccess, onCancel }: ListingWizardProps) {
         </div>
       )}
 
+      {(draftStatus === "expired" || draftStatus === "invalid") && (
+        <div
+          role="alert"
+          data-testid="draft-invalid-banner"
+          className="mb-6 flex items-start justify-between gap-4 rounded-2xl border border-amber-200 bg-amber-50/70 px-5 py-4"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle size={18} className="mt-0.5 text-amber-500 shrink-0" />
+            <div>
+              <p className="text-sm font-bold text-amber-800">
+                {draftStatus === "expired" ? "Your saved draft has expired" : "Your saved draft could not be read"}
+              </p>
+              <p className="text-xs text-amber-700 mt-0.5">
+                {draftStatus === "expired"
+                  ? "Drafts are kept for a limited time to protect your data. It has been cleared — please start a new listing."
+                  : "The stored draft data was incomplete or corrupted and has been cleared. Please start a new listing."}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={discardDraft}
+              data-testid="dismiss-invalid-draft-btn"
+              className="rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-amber-700 hover:bg-amber-100 transition-colors"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {draftRestored && draftStatus === "none" && (
+        <div
+          role="status"
+          data-testid="draft-restored-banner"
+          className="mb-6 flex items-center justify-between gap-4 rounded-2xl border border-green-200 bg-green-50/70 px-5 py-3"
+        >
+          <div className="flex items-center gap-2 text-sm font-semibold text-green-700">
+            <CheckCircle size={16} className="shrink-0" />
+            Draft restored. Review your details before signing.
+          </div>
+          <button
+            type="button"
+            onClick={discardDraft}
+            data-testid="clear-restored-draft-btn"
+            className="rounded-xl border border-green-300 bg-white px-3 py-1.5 text-xs font-bold text-green-700 hover:bg-green-100 transition-colors"
+          >
+            Clear draft
+          </button>
+        </div>
+      )}
+
       <div className="mb-4 text-xs text-gray-400 font-inter">
-        Draft auto-saved to this browser tab. No wallet secrets are ever stored.
+        Draft auto-saved to this browser tab for this wallet only. No private keys, signatures, or signing data are
+        ever stored.
       </div>
 
       {/* Step indicator */}

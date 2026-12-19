@@ -223,6 +223,32 @@ export function ConnectWalletModal({ isOpen, onClose }: ConnectWalletModalProps)
     }
   }, [isOpen]);
 
+  // Lock body scroll while open and restore the exact page position on close.
+  // This keeps the underlying page from shifting when the modal closes on
+  // short mobile viewports (e.g. when the virtual keyboard is dismissed).
+  useEffect(() => {
+    if (!isOpen || typeof window === "undefined") return;
+
+    const scrollY = window.scrollY;
+    const prevOverflow = document.body.style.overflow;
+    const prevPosition = document.body.style.position;
+    const prevTop = document.body.style.top;
+    const prevWidth = document.body.style.width;
+
+    document.body.style.overflow = "hidden";
+    document.body.style.position = "fixed";
+    document.body.style.top = `-${scrollY}px`;
+    document.body.style.width = "100%";
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.body.style.position = prevPosition;
+      document.body.style.top = prevTop;
+      document.body.style.width = prevWidth;
+      window.scrollTo(0, scrollY);
+    };
+  }, [isOpen]);
+
   // Auto-close on success with sr announcement delay
   useEffect(() => {
     if (isConnected && choosing !== "idle") {
@@ -338,7 +364,7 @@ export function ConnectWalletModal({ isOpen, onClose }: ConnectWalletModalProps)
         }}
       />
 
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6">
+      <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-6">
         {/* Backdrop — click closes, but focus trap prevents accidental close via Tab */}
         <div
           className="absolute inset-0 bg-midnight-950/80 backdrop-blur-md animate-fade-in"
@@ -353,18 +379,18 @@ export function ConnectWalletModal({ isOpen, onClose }: ConnectWalletModalProps)
           aria-labelledby={titleId}
           data-testid="connect-wallet-modal"
           tabIndex={-1}
-          className="relative w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl shadow-black/50 animate-scale-in outline-none"
+          className="relative flex w-full max-w-md flex-col overflow-hidden rounded-3xl bg-white shadow-2xl shadow-black/50 animate-scale-in outline-none max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-3rem)]"
         >
           {/* Single StatusAnnouncer covers all live announcements for this dialog */}
           <StatusAnnouncer message={liveMsg} politeness={livePoliteness} />
 
-          <div className="tribal-strip h-2" aria-hidden="true" />
+          <div className="tribal-strip h-2 flex-shrink-0" aria-hidden="true" />
 
           {/* Header */}
           <div className="flex items-center justify-between p-6 pb-0">
             <h1
               id={titleId}
-              className="font-display text-2xl font-bold text-midnight-900"
+              className="font-display text-xl font-bold text-midnight-900 sm:text-2xl"
             >
               Connect <span className="text-brand-500">Wallet</span>
             </h1>
@@ -520,7 +546,7 @@ export function ConnectWalletModal({ isOpen, onClose }: ConnectWalletModalProps)
           </div>
 
           {/* Footer */}
-          <div className="bg-gray-50 p-4 text-center">
+          <div className="flex-shrink-0 bg-gray-50 p-3 text-center sm:p-4">
             <p className="text-[10px] text-gray-400 uppercase tracking-widest font-semibold flex items-center justify-center gap-2">
               Authenticated by Stellar Consensus{" "}
               <ShieldCheck size={10} aria-hidden="true" />

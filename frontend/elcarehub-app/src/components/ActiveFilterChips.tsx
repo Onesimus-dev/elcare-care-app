@@ -25,6 +25,48 @@ const SORT_LABELS: Record<SortOption, string> = {
   "recently-sold": "Recently Sold",
 };
 
+/** Default sort value — mirrors the URL contract default (no `sort` param). */
+const DEFAULT_SORT: SortOption = "newest";
+
+/** Default status value — mirrors the URL contract default (no `status` param). */
+const DEFAULT_STATUS = "All";
+
+/**
+ * Normalizes a sort value coming from (possibly stale or hand-edited) URL state.
+ * Unknown values fall back to the default instead of rendering raw keys.
+ */
+function normalizeSort(value: unknown): SortOption {
+  return typeof value === "string" && value in SORT_LABELS ? (value as SortOption) : DEFAULT_SORT;
+}
+
+/**
+ * Normalizes a status value. Unknown/empty values fall back to "All" so the
+ * chip list never renders a raw or malformed key.
+ */
+function normalizeStatus(value: unknown): string {
+  if (typeof value !== "string") return DEFAULT_STATUS;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : DEFAULT_STATUS;
+}
+
+/** Normalizes a price string; returns "" for non-numeric or negative input. */
+function normalizePrice(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) return "";
+  return trimmed;
+}
+
+/** Shortens an address/artist id for display, tolerating short or malformed values. */
+function shortenId(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed.length <= 12) return trimmed;
+  return `${trimmed.slice(0, 8)}…${trimmed.slice(-4)}`;
+}
+=======
+
 interface Chip {
   key: string;
   label: string;
@@ -42,8 +84,22 @@ interface ActiveFilterChipsProps {
 }
 
 export function ActiveFilterChips({ filters, dispatch, collections = [], className = "" }: ActiveFilterChipsProps) {
-  const collectionName = (address: string) =>
-    collections.find((c) => c.contractAddress === address)?.name || `${address.slice(0, 6)}…${address.slice(-4)}`;
+  const collectionName = (address: string) => {
+    const name = collections.find((c) => c.contractAddress === address)?.name;
+    return name || shortenId(address);
+  };
+
+  // Normalize incoming state so malformed/unknown URL values never render raw
+  // keys or crash the chip list.
+  const search = typeof filters.search === "string" ? filters.search.trim() : "";
+  const status = normalizeStatus(filters.status);
+  const sort = normalizeSort(filters.sort);
+  const minPrice = normalizePrice(filters.minPrice);
+  const maxPrice = normalizePrice(filters.maxPrice);
+  const artist = typeof filters.artist === "string" ? filters.artist.trim() : "";
+  const collectionsSelected = Array.isArray(filters.collection)
+    ? Array.from(new Set(filters.collection.filter((a): a is string => typeof a === "string" && a.trim().length > 0)))
+    : [];
 
   const chips: Chip[] = [];
 
@@ -57,7 +113,7 @@ export function ActiveFilterChips({ filters, dispatch, collections = [], classNa
     });
   }
 
-  if (filters.status !== "All") {
+  if (status !== DEFAULT_STATUS) {
     chips.push({
       key: "status",
       label: `Status: ${filters.status}`,
@@ -76,9 +132,9 @@ export function ActiveFilterChips({ filters, dispatch, collections = [], classNa
     });
   }
 
-  if (filters.minPrice || filters.maxPrice) {
-    const min = filters.minPrice || "0";
-    const max = filters.maxPrice || "∞";
+  if (minPrice || maxPrice) {
+    const min = minPrice || "0";
+    const max = maxPrice || "∞";
     chips.push({
       key: "price",
       label: `Price: ${min} – ${max} XLM`,
@@ -100,7 +156,7 @@ export function ActiveFilterChips({ filters, dispatch, collections = [], classNa
     });
   }
 
-  if (filters.sort !== "newest") {
+  if (sort !== DEFAULT_SORT) {
     chips.push({
       key: "sort",
       label: `Sort: ${SORT_LABELS[filters.sort]}`,

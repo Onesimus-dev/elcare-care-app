@@ -25,6 +25,26 @@ export default defineConfig({
             name: 'chromium',
             use: { ...devices['Desktop Chrome'] },
         },
+        // Mobile keyboard / viewport testing: 320px-wide narrow viewport.
+        {
+            name: 'mobile-320',
+            use: {
+                ...devices['Desktop Chrome'],
+                viewport: { width: 320, height: 640 },
+                isMobile: true,
+                hasTouch: true,
+            },
+        },
+        // Short-height viewport simulating a virtual keyboard reducing viewport height.
+        {
+            name: 'mobile-short-height',
+            use: {
+                ...devices['Desktop Chrome'],
+                viewport: { width: 360, height: 480 },
+                isMobile: true,
+                hasTouch: true,
+            },
+        },
     ],
     webServer: {
         command: 'npm run dev:e2e',

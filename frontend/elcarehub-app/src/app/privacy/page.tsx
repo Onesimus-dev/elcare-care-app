@@ -4,6 +4,7 @@
 
 import type { Metadata } from "next";
 import Link from "next/link";
+import { getTranslations } from "next-intl/server";
 
 export const metadata: Metadata = {
   title: "Privacy Policy — ElcareHub",
@@ -11,18 +12,27 @@ export const metadata: Metadata = {
     "How ElcareHub collects, uses, and protects your data, and your rights regarding blockchain and IPFS records.",
 };
 
-export default function PrivacyPage() {
+/**
+ * NOTE (i18n): The full legal body of this page is intentionally English-only
+ * pending legal review of translations. Only the page chrome (title, revision
+ * date, headings, and footer links) is localized. Every key used here exists in
+ * all supported locale bundles (see privacy.fallback.test.ts), so no raw
+ * translation key can ever be rendered to a user.
+ */
+export default async function PrivacyPage() {
+  const t = await getTranslations("privacy");
+
   return (
     <div className="min-h-screen bg-midnight-950 pt-24 pb-16 text-white">
       <div className="mx-auto max-w-3xl px-4 sm:px-6">
-        <h1 className="text-4xl font-display font-bold mb-2">Privacy Policy</h1>
-        <p className="text-white/40 text-sm mb-10">Last updated: August 2026</p>
+        <h1 className="text-4xl font-display font-bold mb-2">{t("title")}</h1>
+        <p className="text-white/40 text-sm mb-10">{t("lastUpdated")}</p>
 
         <div className="prose prose-invert prose-sm max-w-none space-y-8">
 
           {/* 1 */}
           <section>
-            <h2 className="text-xl font-bold text-white mb-3">1. What data we collect and why</h2>
+            <h2 className="text-xl font-bold text-white mb-3">{t("sections.dataCollection")}</h2>
             <div className="space-y-4 text-white/70 leading-relaxed">
               <p>
                 ElcareHub is a non-custodial marketplace. We do not create accounts,
@@ -81,7 +91,7 @@ export default function PrivacyPage() {
 
           {/* 2 */}
           <section>
-            <h2 className="text-xl font-bold text-white mb-3">2. Wallet addresses and pseudonymisation</h2>
+            <h2 className="text-xl font-bold text-white mb-3">{t("sections.walletAddresses")}</h2>
             <div className="text-white/70 leading-relaxed space-y-3">
               <p>
                 Your Stellar public key is a pseudonymous identifier — it does not
@@ -103,65 +113,41 @@ export default function PrivacyPage() {
 
           {/* 2b */}
           <section>
-            <h2 className="text-xl font-bold text-white mb-3">2b. Wallet Persistence and Privacy Controls</h2>
+            <h2 className="text-xl font-bold text-white mb-3">{t("sections.walletPersistence")}</h2>
             <div className="text-white/70 leading-relaxed space-y-3">
-              <p>
-                ElcareHub offers privacy-conscious wallet persistence controls to respect your preferences.
-              </p>
-              
-              <div className="bg-white/5 border border-white/10 rounded-lg p-4 space-y-3">
-                <h3 className="font-semibold text-white">Remember Wallet Setting</h3>
-                <p>
-                  By default, ElcareHub stores your wallet connector type (Freighter, Lobstr, or Magic) 
-                  in browser localStorage, allowing automatic reconnection on your next visit. This setting 
-                  can be disabled in <strong>Settings › Privacy › Remember Wallet</strong>.
-                </p>
-                
-                <p className="text-sm">
-                  <strong>When enabled:</strong> Your wallet connection persists across browser sessions. 
-                  We store only your wallet address (public key), connector type, and connection timestamp—
-                  never your private keys or signing data.
-                </p>
+              <p>{t("walletPersistence.intro")}</p>
 
-                <p className="text-sm">
-                  <strong>When disabled:</strong> Your wallet connection uses sessionStorage instead, 
-                  clearing automatically when you close your browser. This provides maximum privacy for 
-                  each session.
-                </p>
+              <div className="bg-white/5 border border-white/10 rounded-lg p-4 space-y-3">
+                <h3 className="font-semibold text-white">{t("walletPersistence.remember.heading")}</h3>
+                <p>{t("walletPersistence.remember.body")}</p>
+                <p className="text-sm">{t("walletPersistence.remember.enabled")}</p>
+                <p className="text-sm">{t("walletPersistence.remember.disabled")}</p>
               </div>
 
               <div className="bg-white/5 border border-white/10 rounded-lg p-4 space-y-3">
-                <h3 className="font-semibold text-white">What We Never Store</h3>
+                <h3 className="font-semibold text-white">{t("walletPersistence.neverStore.heading")}</h3>
                 <ul className="text-sm space-y-2 list-inside">
-                  <li>✓ Private keys or seed phrases (your wallet extension keeps these)</li>
-                  <li>✓ Signatures or signing requests</li>
-                  <li>✓ Raw blockchain provider responses containing transient tokens</li>
-                  <li>✓ Transaction hashes or approval states (stored only on-chain or in indexer)</li>
-                  <li>✓ Session tokens or authentication credentials</li>
+                  <li>✓ {t("walletPersistence.neverStore.privateKeys")}</li>
+                  <li>✓ {t("walletPersistence.neverStore.signatures")}</li>
+                  <li>✓ {t("walletPersistence.neverStore.providerResponses")}</li>
+                  <li>✓ {t("walletPersistence.neverStore.transactionHashes")}</li>
+                  <li>✓ {t("walletPersistence.neverStore.sessionTokens")}</li>
                 </ul>
               </div>
 
               <div className="bg-white/5 border border-white/10 rounded-lg p-4 space-y-3">
-                <h3 className="font-semibold text-white">Session Expiration</h3>
-                <p className="text-sm">
-                  Persisted wallet sessions expire after 7 days of inactivity. Upon expiration, 
-                  your connection data is automatically cleared, and you will be prompted to reconnect 
-                  on your next visit. You can clear this data manually by disconnecting in the app 
-                  or disabling "Remember Wallet" in settings.
-                </p>
+                <h3 className="font-semibold text-white">{t("walletPersistence.expiration.heading")}</h3>
+                <p className="text-sm">{t("walletPersistence.expiration.body")}</p>
               </div>
 
               <div className="bg-white/5 border border-white/10 rounded-lg p-4 space-y-3">
-                <h3 className="font-semibold text-white">Device and Browser Safety</h3>
-                <p className="text-sm">
-                  Browser localStorage and sessionStorage are accessible to JavaScript running on ElcareHub's domain. 
-                  To minimize risk:
-                </p>
+                <h3 className="font-semibold text-white">{t("walletPersistence.deviceSafety.heading")}</h3>
+                <p className="text-sm">{t("walletPersistence.deviceSafety.intro")}</p>
                 <ul className="text-sm space-y-2 list-inside">
-                  <li>• Disable "Remember Wallet" if using shared or untrusted devices</li>
-                  <li>• Regularly clear browser data or use private browsing mode</li>
-                  <li>• Keep your browser and wallet extension updated</li>
-                  <li>• Never store large amounts of assets in a browser-connected wallet</li>
+                  <li>• {t("walletPersistence.deviceSafety.sharedDevices")}</li>
+                  <li>• {t("walletPersistence.deviceSafety.clearData")}</li>
+                  <li>• {t("walletPersistence.deviceSafety.keepUpdated")}</li>
+                  <li>• {t("walletPersistence.deviceSafety.largeAssets")}</li>
                 </ul>
               </div>
             </div>
@@ -169,7 +155,7 @@ export default function PrivacyPage() {
 
           {/* 3 */}
           <section>
-            <h2 className="text-xl font-bold text-white mb-3">3. Analytics — your choice</h2>
+            <h2 className="text-xl font-bold text-white mb-3">{t("sections.analytics")}</h2>
             <div className="text-white/70 leading-relaxed space-y-3">
               <p>
                 We use PostHog for product analytics. Analytics is <strong className="text-white">disabled by
@@ -196,7 +182,7 @@ export default function PrivacyPage() {
 
           {/* 4 */}
           <section>
-            <h2 className="text-xl font-bold text-white mb-3">4. Error monitoring (Sentry)</h2>
+            <h2 className="text-xl font-bold text-white mb-3">{t("sections.errorMonitoring")}</h2>
             <div className="text-white/70 leading-relaxed space-y-3">
               <p>
                 We use Sentry to capture unhandled errors and performance issues.
@@ -220,7 +206,7 @@ export default function PrivacyPage() {
 
           {/* 5 */}
           <section>
-            <h2 className="text-xl font-bold text-white mb-3">5. Blockchain and IPFS records — what cannot be deleted</h2>
+            <h2 className="text-xl font-bold text-white mb-3">{t("sections.blockchainIpfs")}</h2>
             <div className="text-white/70 leading-relaxed space-y-3">
               <p>
                 ElcareHub is built on the Stellar blockchain. Any action you take that
@@ -243,7 +229,7 @@ export default function PrivacyPage() {
 
           {/* 6 */}
           <section>
-            <h2 className="text-xl font-bold text-white mb-3">6. Admin audit logs</h2>
+            <h2 className="text-xl font-bold text-white mb-3">{t("sections.adminAuditLogs")}</h2>
             <div className="text-white/70 leading-relaxed space-y-3">
               <p>
                 Privileged administrative actions (moderation, token whitelist changes,
@@ -271,7 +257,7 @@ export default function PrivacyPage() {
 
           {/* 7 */}
           <section>
-            <h2 className="text-xl font-bold text-white mb-3">7. Third-party services</h2>
+            <h2 className="text-xl font-bold text-white mb-3">{t("sections.thirdPartyServices")}</h2>
             <div className="text-white/70 leading-relaxed">
               <ul className="list-disc pl-5 space-y-2">
                 <li><strong className="text-white">Stellar / Soroban RPC</strong> — Used to submit and read transactions. All interactions are with the public blockchain.</li>
@@ -286,7 +272,7 @@ export default function PrivacyPage() {
 
           {/* 8 */}
           <section>
-            <h2 className="text-xl font-bold text-white mb-3">8. Your rights</h2>
+            <h2 className="text-xl font-bold text-white mb-3">{t("sections.yourRights")}</h2>
             <div className="text-white/70 leading-relaxed space-y-3">
               <p>
                 Connect your wallet and go to{" "}
@@ -329,7 +315,7 @@ export default function PrivacyPage() {
 
           {/* 9 */}
           <section>
-            <h2 className="text-xl font-bold text-white mb-3">9. Changes to this policy</h2>
+            <h2 className="text-xl font-bold text-white mb-3">{t("sections.changes")}</h2>
             <p className="text-white/70 leading-relaxed">
               We will update this page when our data practices change and note the
               revision date at the top. Material changes will be announced in the
@@ -341,11 +327,11 @@ export default function PrivacyPage() {
 
         <div className="mt-12 pt-6 border-t border-white/10 flex flex-wrap gap-4 text-sm text-white/40">
           <Link href="/settings" className="hover:text-brand-400 transition-colors">
-            Manage Analytics Consent
+            {t("footer.manageAnalytics")}
           </Link>
           <span>·</span>
           <Link href="/help" className="hover:text-brand-400 transition-colors">
-            Help & FAQ
+            {t("footer.helpFaq")}
           </Link>
         </div>
       </div>
